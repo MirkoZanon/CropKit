@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.14.2
+- **Home explains in general, Settings with your values**: the “What will change” boxes on Home now say what each tool
+  does without numbers (they're chosen later); in Settings the same boxes, titled “With your settings”, show and explain
+  your actual values (e.g. 50%, 720 × 720, 10 fps, quality 20).
+- Fixed: **Brightness & colours** lit up only after moving a slider – now it shows as soon as Convert & adjust is chosen
+  (in Settings: “sliders in the middle – not changed yet” until you move one).
+- Fixed: in Draw areas the shape in use (circle, rectangle…) wasn't highlighted at first.
+- Home: the six tools are six equal tiles in the order they are applied (Join, Cut in time, Crop, Resize, Frame rate,
+  Convert & adjust); recipes on one line.
+
 ## 1.14.1 – explained for everyone
 - **What will change in your files**: plain wording, and every box opens a short explanation (“what this means ›”) –
   e.g. what MP4 and H.264 are, why a video is compressed once when saving and what the quality number means

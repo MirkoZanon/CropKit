@@ -517,3 +517,12 @@ button.tp { font: inherit; text-align: left; cursor: pointer; }
 .avgsvg { width: 132px; height: 56px; border-radius: 4px; }
 .touch .tp, .touch .tp span, .touch .tp b { white-space: normal; overflow-wrap: anywhere; }
 .touch .tp { overflow: hidden; }
+
+/* Home: six equal tiles, in the order they are applied; recipes on one line */
+.tasks.six { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 12px; }
+.tasks.six .task { min-height: 150px; padding: 14px 16px; }
+.tasks.six .task small { font-size: 12.5px; }
+.hm-chips { flex-wrap: nowrap; gap: 6px; overflow-x: auto; }
+.hm-chip { height: 32px; padding: 0 11px; font-size: 13px; white-space: nowrap; flex: 0 0 auto; }
+@media (max-width: 900px) { .tasks.six { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hm-chips { flex-wrap: wrap; } }
+.touchhead.small { font-size: 13px; margin: 0 0 6px; }

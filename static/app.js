@@ -392,8 +392,7 @@ function undo() { if (S.pts.length) { S.pts.pop(); S.dirty = true; draw(); } }
 
 // ============================================================================ shapes toolbar
 function setShape(shape, clear = true) {
-  if (shape === S.shape && !clear) return;
-  S.shape = shape;
+  S.shape = shape;                       // the button of the current shape is always highlighted
   if (clear) { S.pts = []; S.dirty = true; }
   $$("#shapeButtons button").forEach((b) => b.classList.toggle("on", b.dataset.shape === shape));
   draw();
@@ -1611,6 +1610,29 @@ const PROPS = [
     sameLong: "The video data is copied bit for bit: same file type, same quality, nothing compressed again." },
 ];
 // the quality number (CRF) in words – lower = better and bigger files
+function effectsGeneric(t) {
+  const e = {}, add = (k, txt, tool, long) => (e[k] = e[k] || []).push({ txt, tool, long });
+  const later = " You choose the exact values in the Settings step, where this box shows them.";
+  if (t.join) add("time", "longer: parts played one after the other", "Join",
+    "The parts of a split recording are put one after the other into one continuous video. Nothing is added or lost at the joins.");
+  if (t.trim) add("time", "shorter: only the time windows you choose", "Cut in time",
+    "Only the time windows you mark are kept; everything before, between and after them is left out – exactly from the first frame you choose.");
+  if (t.fps) add("fps", "fewer frames per second – the kept ones untouched", "Frame rate",
+    "A video is a series of still pictures (frames), e.g. 60 per second. With fewer per second, CropKit keeps one picture at regular intervals and leaves out the ones in between – e.g. from 60 to 10 per second, 1 of every 6 is kept. The kept pictures are not changed or blended and the video lasts exactly as long; movements look less smooth." + later);
+  if (t.crop) add("area", "only the area you draw – the rest removed", "Crop",
+    "You draw an area (circle, rectangle, square or any shape). Everything outside it is removed and filled with a colour you choose, or made see-through. Pixels inside the area are copied exactly, one to one." + later);
+  if (t.resize) add("size", "scaled: fewer (or more) pixels – nothing cut off", "Resize",
+    "The picture gets fewer pixels (smaller) or more (bigger); the whole picture stays and keeps its proportions. Making smaller: each new pixel gets the average colour of the original pixels it replaces – nothing is invented, but details smaller than one new pixel blend together. Making bigger: in-between pixels are calculated – bigger, but no new detail. You choose how: fit in a box, an exact size, or a percentage." + later);
+  else if (t.crop) add("size", "the size of your area – not scaled", "Crop",
+    "Crop doesn't scale: pixels inside your area keep their size. Each result is the rectangle around its area – or, if you choose so, all results get the same canvas with borders around the area.");
+  if (t.adjust) add("look", "brightness, contrast, colours – as you set them", "Adjust",
+    "Each pixel's brightness and colour value is changed by the same formula (brightness, contrast, midtones, colour, or black & white). Nothing moves, nothing is blurred or sharpened. If you leave the sliders in the middle, nothing changes – then the tool only converts the file to MP4." + later);
+  if (t.join && !(t.trim || t.crop || t.resize || t.fps || t.adjust)) return e;
+  if (t.join || t.trim || t.crop || t.resize || t.fps || t.adjust)
+    add("file", "saved as MP4 – plays everywhere, very high quality", t.adjust ? "Convert" : "Saving",
+      "<b>MP4</b> is the file type that plays everywhere – computers, phones, browsers, PowerPoint, DeepLabCut. Inside it the pictures are stored with <b>H.264</b>, the most widely supported video format. Videos are always stored compressed (your camera already does it); because the pictures change, CropKit compresses them again, <b>once</b>, when it saves – by default at very high quality, with no visible difference. You can change the quality in Settings → Save.");
+  return e;
+}
 function qualityWords(crf) {
   crf = +crf;
   return crf <= 17 ? "practically lossless (very big files)" : crf <= 19 ? "looks identical to the original"
@@ -1618,8 +1640,10 @@ function qualityWords(crf) {
     : crf <= 28 ? "medium – smaller files, fine details a bit softer" : "low – small files, visible loss";
 }
 // For every property: what the chosen tools do to it – a short line for the box and a plain explanation for "what this means"
-function effects(s) {
+// generic = true (Home): what each tool does in general, no numbers – the numbers are chosen later, in Settings
+function effects(s, generic = false) {
   const t = s.tasks || {}, e = {}, add = (k, txt, tool, long) => (e[k] = e[k] || []).push({ txt, tool, long });
+  if (generic) return effectsGeneric(t);
   const bg = s.background === "transparent" ? "transparent (see-through)" : s.background;
   if (t.join) add("time", "longer: parts played one after the other", "Join",
     "The parts of a split recording are put one after the other into one continuous video, in the order of the Join step. Nothing is added or lost at the joins.");
@@ -1662,16 +1686,17 @@ const anyTaskS = (s) => Object.values(s.tasks || {}).some(Boolean);
 const onlyJoinS = (s) => { const t = s.tasks || {}; return !!t.join && !(t.trim || t.crop || t.resize || t.fps || t.adjust); };
 const byPhrase = (x) => !x ? "not touched" : x.length === 1 && x[0].tool === "Saving"
   ? "changed when CropKit saves the new file" : `changed by <b>${x.map((y) => y.tool).join(" and ")}</b>`;
-function renderTouch(el, s) {
+function renderTouch(el, s, generic = false) {
   if (!el || !s) return;
-  const e = effects(s);
+  const e = effects(s, generic);
+  const lookIdle = !generic && s.tasks && s.tasks.adjust && !adjText(s);   // Adjust chosen, sliders still in the middle
   let info = el.nextElementSibling;
   if (!info || !info.classList.contains("touchinfo")) { info = document.createElement("div"); info.className = "touchinfo hidden"; el.after(info); }
   el.innerHTML = PROPS.map((p) => {
     const x = e[p.k];
     return `<button type="button" class="tp ${x ? "chg" : ""} ${info.dataset.k === p.k && !info.classList.contains("hidden") ? "open" : ""}" data-k="${p.k}"
       title="What this means">
-      <span class="ti">${p.i}</span><b>${p.n}</b><span>${x ? x.map((y) => esc(y.txt)).join("; ") : p.same}</span>
+      <span class="ti">${p.i}</span><b>${p.n}</b><span>${x ? x.map((y) => esc(y.txt)).join("; ") : (p.k === "look" && lookIdle ? "sliders in the middle – not changed yet" : p.same)}</span>
       ${x ? `<em>${x.map((y) => y.tool === "Saving" ? "when saving" : y.tool).join(" + ")}</em>` : `<em class="no">not touched</em>`}<span class="tq">what this means ›</span></button>`;
   }).join("");
   const show = (k) => {
@@ -1693,7 +1718,7 @@ function touchLine(el, changed, kept) {
 }
 function renderAllTouch() {
   const s = S.settings; if (!s) return;
-  renderTouch($("#homeTouch"), s); renderTouch($("#setTouch"), s);
+  renderTouch($("#homeTouch"), s, true); renderTouch($("#setTouch"), s);
   touchLine($("#joinTouch"), "the length – the parts are played one after the other, nothing is lost or added at the joins",
     onlyJoinS(s) ? "pictures, size, frame rate, quality – the video data is copied bit for bit"
       : "the pictures themselves (the other tools you chose are applied afterwards)");

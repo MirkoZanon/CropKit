@@ -30,19 +30,15 @@
       <h1>What do you want to do?</h1>
       <p class="hm-sub">Pick one or more – CropKit does them together, in one go.
         <span class="info" data-help="order">i</span></p>
-      <div class="timetasks">
-      <button class="task jointask" data-task="join">
-        <span class="tcheck"></span><span class="ticon">🔗</span>
-        <span class="jt"><b>Join split videos</b><small>Parts of one recording (GoPro chapters, “…_suite”, part 1, 2…) become one
-          video. <i>Pictures, size and frame rate untouched.</i> <span class="info" data-help="task_join">i</span></small></span>
-      </button>
-      <button class="task jointask" data-task="trim">
-        <span class="tcheck"></span><span class="ticon">⏳</span>
-        <span class="jt"><b>Cut in time</b><small>Keep only the time windows you choose – each as its own video, or together.
-          <i>Pictures untouched.</i> <span class="info" data-help="task_trim">i</span></small></span>
-      </button>
-      </div>
-      <div class="tasks">
+      <div class="tasks six">
+        <button class="task" data-task="join">
+          <span class="tcheck"></span><span class="ticon">🔗</span>
+          <b>Join split videos</b><small>Parts of one recording (GoPro chapters, part 1, 2…) become one video.<i>Pictures untouched.</i></small>
+        </button>
+        <button class="task" data-task="trim">
+          <span class="tcheck"></span><span class="ticon">⏳</span>
+          <b>Cut in time</b><small>Keep only the time windows you choose.<i>Pictures untouched.</i></small>
+        </button>
         <button class="task" data-task="crop">
           <span class="tcheck"></span><span class="ticon">✂️</span>
           <b>Crop</b><small>Keep only an area (circle, rectangle…), remove the rest.<i>No scaling.</i></small>
@@ -53,7 +49,7 @@
         </button>
         <button class="task" data-task="fps">
           <span class="tcheck"></span><span class="ticon">⏱</span>
-          <b>Frame rate</b><small>Keep fewer frames per second.<i>Same duration, frames unchanged.</i></small>
+          <b>Frame rate</b><small>Keep fewer frames per second.<i>Same duration, kept frames untouched.</i></small>
         </button>
         <button class="task" data-task="adjust">
           <span class="tcheck"></span><span class="ticon">🎨</span>
@@ -70,7 +66,7 @@
         <button class="hm-chip" data-recipe="half" title="Images and videos at 50 %">🖼 Half size</button>
       </div>
       <div class="touchwrap">
-        <div class="touchhead">What will change in your files <span class="muted small">– blue = changed, grey = stays as the original</span></div>
+        <div class="touchhead">What will change in your files <span class="muted small">– blue = changed, grey = stays as the original · click a box for details</span></div>
         <div class="touch" id="homeTouch"></div>
       </div>
     </section>
@@ -292,6 +288,7 @@
     <div class="panecard wide settingspane">
       <div class="panetitle"><div><h2>Settings <span class="info" data-help="settings">i</span></h2>
         <p class="muted small" id="settingsSub"></p></div></div>
+    <div class="touchhead small">With your settings – what will change <span class="muted small">· click a box for details</span></div>
     <div class="touch compact" id="setTouch"></div>
     <div class="cardgrid" id="cards">
       <section class="tcard" id="cardFps">
