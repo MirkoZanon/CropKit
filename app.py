@@ -39,7 +39,8 @@ LOG_PATH = DATA_DIR / "cropkit.log"         # output when started from the app i
 DEFAULT_PORT = 5056
 
 DEFAULTS = {
-    "tasks": {"join": False, "crop": True, "resize": True, "fps": True, "adjust": False},  # what to do (Home screen)
+    "tasks": {"join": False, "trim": False, "crop": True, "resize": True, "fps": True, "adjust": False},  # Home screen
+    "trim_mode": "separate",     # cut in time: each window its own video ("separate") or all windows in one ("together")
     "output_dir": "",               # "" -> <input folder>/<output_subfolder>
     "output_subfolder": "cropped",
     "resize_mode": "fit",           # "fit" inside out_w x out_h | "exact" out_w x out_h | "percent"
@@ -122,9 +123,9 @@ def clean_settings(new: dict, old: dict) -> dict:
     num("percent", 1, 1000, float)
     num("jpeg_quality", 10, 100); num("crf", 0, 51); num("parallel", 1, 8); num("preview_n", 5, 200)
     choice("resize_mode", ("fit", "exact", "percent")); choice("exact_fit", ("pad", "fill", "stretch"))
-    choice("scale_mode", ("fit", "same_scale"))
+    choice("scale_mode", ("fit", "same_scale")); choice("trim_mode", ("separate", "together"))
     if isinstance(new.get("tasks"), dict):
-        s["tasks"] = {k: bool(new["tasks"].get(k, s["tasks"].get(k))) for k in ("join", "crop", "resize", "fps", "adjust")}
+        s["tasks"] = {k: bool(new["tasks"].get(k, s["tasks"].get(k))) for k in ("join", "trim", "crop", "resize", "fps", "adjust")}
     choice("transparent_video_format", ("mov", "webm")); choice("image_format", ("same", "png", "jpg", "webp", "tif"))
     choice("preset", ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"))
     choice("no_roi", ("skip", "full")); choice("default_shape", media.SHAPES)
@@ -179,7 +180,7 @@ def _joined(folder: Path, g: dict) -> "media.Joined":
 
 def only_join(s=None) -> bool:
     t = (s or SETTINGS)["tasks"]
-    return t.get("join") and not (t.get("crop") or t.get("resize") or t.get("fps") or t.get("adjust"))
+    return t.get("join") and not (t.get("crop") or t.get("resize") or t.get("fps") or t.get("adjust") or t.get("trim"))
 
 
 def sources(folder: Path, s=None) -> dict:
@@ -431,19 +432,34 @@ def _describe_run(r: dict) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def outputs_for(p, kind, s, cuts: dict, copy=False) -> list:
+    """[(output name, time windows or None, label)] – one per result. Cut in time on: one result per window
+    ("separate") or one result with all windows ("together"); videos without windows stay whole."""
+    ext = media.output_ext(kind, p, s, copy=copy)
+    wins = cuts.get(p.name) if (s["tasks"].get("trim") and kind == "video") else None
+    if not wins:
+        return [(p.stem + ext, None, "")]
+    if s.get("trim_mode") == "together" and len(wins) > 1:
+        lab = " + ".join(f"{media.time_label(a)}–{media.time_label(b)}" for a, b in wins)
+        return [(p.stem + "_cut" + ext, wins, lab)]
+    return [(p.stem + media.window_suffix(w) + ext, [w], f"{media.time_label(w[0])}–{media.time_label(w[1])}") for w in wins]
+
+
 def file_list(folder: Path):
     rois = media.load_rois(folder)
     out_dir = output_dir_for(folder, SETTINGS)
     runs = _previous_runs(out_dir)
     files = []
     copy = only_join()
+    cuts = media.load_cuts(folder)
     for p in sources(folder).values():
         kind = media.media_kind(p)
-        ext = media.output_ext(kind, p, SETTINGS, copy=copy)
-        out = out_dir / (p.stem + ext)
-        done = out.exists()
+        outs = [o for o, _, _ in outputs_for(p, kind, SETTINGS, cuts, copy)]
+        out = out_dir / outs[0]
+        done = all((out_dir / o).exists() for o in outs)
         f = dict(name=p.name, kind=kind, bytes=p.stat().st_size, roi=rois.get(p.name), done=done,
-                 output=out.name,
+                 output=out.name if len(outs) == 1 else f"{len(outs)} videos ({outs[0]}…)", outputs=outs,
+                 cuts=cuts.get(p.name) or [],
                  done_info=(_describe_run(runs.get(p.name)) or
                             time.strftime("%Y-%m-%d %H:%M", time.localtime(out.stat().st_mtime))) if done else "")
         if isinstance(p, media.Joined):
@@ -528,6 +544,49 @@ def adjust_preview():
     buf = io.BytesIO()
     out.save(buf, "JPEG", quality=90)
     return Response(buf.getvalue(), mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+# ============================================================================ routes: cut in time
+@app.get("/api/cuts")
+def get_cuts():
+    folder = _folder(request.args.get("folder"))
+    return jsonify(cuts=media.load_cuts(folder))
+
+
+@app.post("/api/cuts")
+def set_cuts():
+    """Body: {folder, name, windows: [[start, end], …]} -> kept time windows of one video (cuts.json)."""
+    d = request.get_json(force=True) or {}
+    folder = _folder(d.get("folder"))
+    f = _file(folder, d.get("name"))
+    wins = media.clean_windows(d.get("windows"), media.media_info(f).get("duration"))
+    cuts = media.load_cuts(folder)
+    cuts[f.name] = wins
+    media.save_cuts(folder, cuts)
+    return jsonify(windows=wins)
+
+
+@app.post("/api/cuts/copy")
+def copy_cuts():
+    """Body: {folder, name, targets: [names]} -> the same windows on the other videos (shortened to their length)."""
+    d = request.get_json(force=True) or {}
+    folder = _folder(d.get("folder"))
+    cuts = media.load_cuts(folder)
+    wins = cuts.get(d.get("name")) or []
+    done = []
+    for n in d.get("targets") or []:
+        if n == d.get("name"):
+            continue
+        try:
+            f = _file(folder, n)
+        except Exception:  # noqa: BLE001
+            continue
+        if media.media_kind(f) != "video":
+            continue
+        cuts[f.name] = media.clean_windows(wins, media.media_info(f).get("duration"))
+        done.append(f.name)
+    media.save_cuts(folder, cuts)
+    return jsonify(copied=done, cuts=cuts)
 
 
 # ============================================================================ routes: joined videos
@@ -691,7 +750,7 @@ def _run_job(job, s, folder: Path, out_dir: Path):
             src, dst, job["roi"], tuple(job["size"]), job["canvas"], job["fps"], s["background"],
             s["crf"], s["preset"], s["hwaccel"], s["audio"], work_dir=out_dir / "_logs",
             log_path=out_dir / "_logs" / (src.stem + ".log"), progress=prog, cancel=RUN.cancel, procs=RUN.procs,
-            post=job["post"], copy=job.get("copy", False), adjust=adjust_of(s))
+            post=job["post"], copy=job.get("copy", False), adjust=adjust_of(s), windows=job.get("windows"))
         if ok:
             _job_update(job, status="done", progress=1.0, text=f"done · {mode}", finished=time.time())
         elif RUN.cancel.is_set():
@@ -717,7 +776,7 @@ def _write_params(folder, out_dir, jobs, s):
             joined = dict(parts=j["parts"], note="the parts were played one after the other; part_start_s = where "
                           "each part starts in the joined video (time 0 = start of the first part)")
         if j.get("copy"):
-            params["files"][j["name"]] = dict(output=j["output"], tasks=s["tasks"], joined=joined,
+            params["files"][j.get("key", j["name"])] = dict(output=j["output"], tasks=s["tasks"], joined=joined,
                                               how="parts copied one after the other, nothing re-encoded "
                                                   "(pictures, frame rate and size unchanged)",
                                               processed=time.strftime("%Y-%m-%d %H:%M:%S"))
@@ -729,7 +788,7 @@ def _write_params(folder, out_dir, jobs, s):
         # where pixel (0,0) of the scaled crop lands in the output (negative when "fill" cut the edges)
         ox = (cw - fw) // 2 - (sw - fw) // 2
         oy = (ch - fh) // 2 - (sh - fh) // 2
-        params["files"][j["name"]] = dict(
+        params["files"][j.get("key", j["name"])] = dict(
             output=j["output"], tasks=s["tasks"], roi=j["roi"], crop_origin_in_px=[x0, y0], crop_size_in_px=[w, h],
             roi_size_out_px=[sw, sh], scale_out_per_in=[sw / w, sh / h],
             roi_offset_out_px=[ox, oy], output_size=[cw, ch],
@@ -744,7 +803,12 @@ def _write_params(folder, out_dir, jobs, s):
                              if j["kind"] == "video" and j["fps"] else None),
             processed=time.strftime("%Y-%m-%d %H:%M:%S"))
         if joined:
-            params["files"][j["name"]]["joined"] = joined
+            params["files"][j.get("key", j["name"])]["joined"] = joined
+        if j.get("windows"):
+            params["files"][j.get("key", j["name"])]["time_windows_s"] = dict(
+                kept=j["windows"], how=("one window: the video starts at its start" if len(j["windows"]) == 1 else
+                                        "the windows are put one after the other, without gaps"),
+                note="time 0 in the result = the start of the first window in the original")
     params["how_to_map_back"] = ("x_original = (x_output - roi_offset_out_px[0]) / scale_out_per_in[0] + "
                                  "crop_origin_in_px[0]   (same for y with index 1)")
     p.write_text(json.dumps(params, indent=2))
@@ -803,20 +867,25 @@ def process():
     fps = (s["fps"] or None) if tasks["fps"] else None
     out_dir.mkdir(parents=True, exist_ok=True)
     jobs = []
+    cuts = media.load_cuts(folder)
     for n, roi in plan_rois.items():
         src = all_files[n]
         kind = media.media_kind(src)
-        output = src.stem + media.output_ext(kind, src, s, copy=copy)
         pl = plan.get(n) or dict(size=(0, 0), post=None, canvas=None)
-        job = dict(id=uuid.uuid4().hex[:8], name=n, kind=kind, output=output, roi=roi, size=list(pl["size"]),
-                   post=list(pl["post"]) if pl["post"] else None, canvas=list(pl["canvas"]) if pl["canvas"] else None,
-                   fps=fps if kind == "video" else None, status="queued", progress=0.0, text="waiting", copy=copy)
-        if isinstance(src, media.Joined):
-            job.update(label=src.label, parts=[dict(name=p["name"], part_start_s=p["start"], duration_s=p["duration"])
-                                               for p in media.media_info(src)["parts"]])
-        if (out_dir / output).exists() and not s["overwrite"]:
-            job.update(status="skipped", progress=1.0, text="done before – kept as it was")
-        jobs.append(job)
+        outs = outputs_for(src, kind, s, cuts, copy)
+        for output, wins, wlabel in outs:
+            job = dict(id=uuid.uuid4().hex[:8], name=n, kind=kind, output=output, roi=roi, size=list(pl["size"]),
+                       post=list(pl["post"]) if pl["post"] else None, canvas=list(pl["canvas"]) if pl["canvas"] else None,
+                       fps=fps if kind == "video" else None, status="queued", progress=0.0, text="waiting", copy=copy,
+                       windows=wins, key=n if len(outs) == 1 else f"{n} [{wlabel}]")
+            if isinstance(src, media.Joined):
+                job.update(label=src.label, parts=[dict(name=p["name"], part_start_s=p["start"], duration_s=p["duration"])
+                                                   for p in media.media_info(src)["parts"]])
+            if wins:
+                job["label"] = f"{job.get('label') or n} · {wlabel}"
+            if (out_dir / output).exists() and not s["overwrite"]:
+                job.update(status="skipped", progress=1.0, text="done before – kept as it was")
+            jobs.append(job)
     with RUN.lock:
         RUN.jobs = jobs
         RUN.cancel.clear()

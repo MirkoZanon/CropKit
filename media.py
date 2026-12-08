@@ -413,6 +413,60 @@ def save_rois(folder, rois: dict):
     os.replace(tmp, p)
 
 
+# ---------------------------------------------------------------------------- time windows (cut in time)
+def load_cuts(folder) -> dict:
+    """{video name: [[start_s, end_s], …]} from <folder>/cuts.json – the parts of each video to keep."""
+    try:
+        return json.loads((Path(folder) / "cuts.json").read_text()).get("files", {})
+    except Exception:
+        return {}
+
+
+def save_cuts(folder, cuts: dict):
+    p = Path(folder) / "cuts.json"
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"files": {k: v for k, v in cuts.items() if v}}, indent=2))
+    os.replace(tmp, p)
+
+
+def clean_windows(windows, duration=None) -> list:
+    """Sorted, non-overlapping [start, end] windows (seconds, ms precision) inside 0…duration."""
+    out = []
+    for w in windows or []:
+        try:
+            a, b = sorted(float(x) for x in w[:2])
+        except (TypeError, ValueError):
+            continue
+        a = max(a, 0.0)
+        if duration:
+            b = min(b, float(duration))
+        if b - a >= 0.04:
+            out.append([round(a, 3), round(b, 3)])
+    out.sort()
+    merged = []
+    for a, b in out:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return merged
+
+
+def time_label(t: float) -> str:
+    """12.5 -> '00m12.5s', 3725 -> '1h02m05s' (for file names)."""
+    t = round(t, 1)
+    h, rem = divmod(t, 3600)
+    m, sec = divmod(rem, 60)
+    sec_s = f"{sec:04.1f}".rstrip("0").rstrip(".") if sec % 1 else f"{int(sec):02d}"
+    if len(sec_s.split(".")[0]) < 2:
+        sec_s = "0" + sec_s
+    return (f"{int(h)}h" if h else "") + f"{int(m):02d}m{sec_s}s"
+
+
+def window_suffix(w) -> str:
+    return f"_{time_label(w[0])}-{time_label(w[1])}"
+
+
 # ============================================================================ sizes & masks
 # ---------------------------------------------------------------------------- how pixels are resampled
 # The same method for images and videos, so results are comparable:
@@ -667,7 +721,8 @@ def decode_modes(hwaccel):
 _BEST_MODE: dict = {}
 
 
-def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix_fmt=None, post=None, adjust=None):
+def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix_fmt=None, post=None, adjust=None,
+                 select=None):
     """ffmpeg graph: fps -> [hw download] -> (pad if ROI leaves frame) -> crop -> scale -> [mask] -> [centre cut]
     -> [centre pad]. This order is the fastest: frames are dropped first, everything else works on fewer,
     smaller pictures."""
@@ -680,10 +735,13 @@ def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix
     p = max(0, -x0, -y0, x0 + w - W, y0 + h - H)
     p += p % 2
     chain = []
-    if fps:
-        chain.append(f"fps={fps}")
-    if after_fps == "hwdownload":
-        chain += ["hwdownload", "format=p010le" if pix_fmt and "10" in pix_fmt else "format=nv12"]
+    hw = ["hwdownload", "format=p010le" if pix_fmt and "10" in pix_fmt else "format=nv12"] if after_fps == "hwdownload" else []
+    if select:          # several time windows joined: keep only their frames, then restart the clock without gaps
+        chain += hw + [f"select='{select}'", "setpts=N/FRAME_RATE/TB"] + ([f"fps={fps}"] if fps else [])
+    else:
+        if fps:
+            chain.append(f"fps={fps}")
+        chain += hw
     if p > 0:
         chain.append(f"pad=iw+{2 * p}:ih+{2 * p}:{p}:{p}:{hexcol}")
         x0 += p
@@ -746,7 +804,7 @@ def make_video_mask(roi, size, path, background):
 def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf=20, preset="veryfast",
                   hwaccel=True, audio=False, work_dir=None, log_path=None, progress=None,
                   cancel: threading.Event | None = None, procs: set | None = None, post=None, copy=False,
-                  adjust=None):
+                  adjust=None, windows=None):
     """Crop + mask + downsample one video with ffmpeg.
     progress(fraction, text) is called while running. Returns (ok, decode_mode, error_text)."""
     _need_ffmpeg()
@@ -763,6 +821,19 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
     out_fps = fps if (fps and (not info["fps"] or fps < info["fps"])) else None
     joined = isinstance(src, Joined)
     src_args = ["-f", "concat", "-safe", "0", "-i", str(src.concat_list(work_dir))] if joined else ["-i", str(src)]
+    # cut in time: one window = seek straight to it (accurate to the frame, because the video is re-encoded);
+    # several windows joined into one video = keep only the frames inside them (select), sound likewise
+    windows = clean_windows(windows, dur or None) if windows else None
+    select = audio_filter = None
+    if windows and len(windows) == 1:
+        a, b = windows[0]
+        src_args = ["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", *src_args]
+        dur = b - a
+    elif windows:
+        # start included, end excluded (like one window); 0.5 ms margin against rounding of frame times
+        select = "+".join(f"gte(t,{a - 0.0005:.4f})*lt(t,{b - 0.0005:.4f})" for a, b in windows)
+        audio_filter = f"aselect='{select}',asetpts=N/SR/TB"
+        dur = sum(b - a for a, b in windows)
 
     def run(name, in_args, after_fps):
         if name == "copy":   # only joining: parts copied one after the other, nothing re-encoded
@@ -772,10 +843,12 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
                    *([] if keep_audio else ["-an"]), "-movflags", "+faststart", str(tmp)]
         else:
             graph = build_filter(roi, size, canvas, out_fps, mask is not None, background, after_fps,
-                                 info["pix_fmt"], post, adjust)
+                                 info["pix_fmt"], post, adjust, select)
+            if keep_audio and audio_filter:
+                graph += f";[0:a:0]{audio_filter}[aout]"
             cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-progress", "pipe:1", *in_args,
                    *src_args, *(["-i", str(mask)] if mask else []), "-filter_complex", graph,
-                   "-map", "[out]", *(["-map", "0:a:0?"] if keep_audio else []),
+                   "-map", "[out]", *((["-map", "[aout]"] if audio_filter else ["-map", "0:a:0?"]) if keep_audio else []),
                    *encoder_args(ext, crf, preset, keep_audio), str(tmp)]
         with open(log_path, "a") as lf:
             lf.write(f"\n===== decoding: {name} =====\n" + " ".join(cmd) + "\n\n")

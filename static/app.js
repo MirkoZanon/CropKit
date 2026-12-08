@@ -57,11 +57,12 @@ const S = {
   view: { s: 1, ox: 0, oy: 0 }, polling: null,
 };
 
-const T = () => (S.settings && S.settings.tasks) || { join: false, crop: true, resize: true, fps: true, adjust: false };
+const T = () => (S.settings && S.settings.tasks) || { join: false, trim: false, crop: true, resize: true, fps: true, adjust: false };
+const trimOn = () => !!T().trim;
 const cropOn = () => !!T().crop;
 const joinOn = () => !!T().join;
-const anyTask = () => { const t = T(); return !!(t.join || t.crop || t.resize || t.fps || t.adjust); };
-const onlyJoin = () => { const t = T(); return !!t.join && !(t.crop || t.resize || t.fps || t.adjust); };
+const anyTask = () => { const t = T(); return !!(t.join || t.trim || t.crop || t.resize || t.fps || t.adjust); };
+const onlyJoin = () => { const t = T(); return !!t.join && !(t.trim || t.crop || t.resize || t.fps || t.adjust); };
 // joined videos ("<name>.join") are shown by their name and number of parts
 const dname = (f) => f.label ? `${f.label} (${(f.parts || []).length} parts joined)` : f.name;
 const ficon = (f) => f.parts ? "🔗" : f.kind === "video" ? "🎞" : "🖼";
@@ -511,8 +512,8 @@ $("#chkAll").onchange = (e) => {
 $("#fileFilter").onchange = (e) => { S.filter = e.target.value; renderFiles(); };
 
 // ============================================================================ steps: one thing at a time
-const STEP_NAME = { join: "Join videos", files: "Files", draw: "Draw areas", settings: "Settings", process: "Review & process", done: "Done" };
-const stepList = () => [...(joinOn() ? ["join"] : []), "files", ...(cropOn() ? ["draw"] : []), "settings", "process", "done"];
+const STEP_NAME = { join: "Join videos", cut: "Cut in time", files: "Files", draw: "Draw areas", settings: "Settings", process: "Review & process", done: "Done" };
+const stepList = () => [...(joinOn() ? ["join"] : []), "files", ...(trimOn() ? ["cut"] : []), ...(cropOn() ? ["draw"] : []), "settings", "process", "done"];
 function missingAreas() { return cropOn() ? selectedFiles().filter((f) => !f.roi) : []; }
 function stepProblem(step) {
   // why you can't go past this step yet ("" = fine)
@@ -523,6 +524,12 @@ function stepProblem(step) {
     if (half) return `Add at least 2 videos to “${esc(half.name || "the new group")}” (or remove it).`;
     const bad = S.join.groups.find((g) => g.problems && g.problems.length);
     if (bad) return `“${esc(bad.name)}” can't be joined: ${esc(bad.problems.join(", "))}.`;
+  }
+  if (step === "cut") {
+    const vids = selectedFiles().filter((f) => f.kind === "video");
+    if (!vids.length) return "No videos selected – go back to Files, or turn off Cut in time on Home.";
+    const t = T(), onlyTrim = !(t.join || t.crop || t.resize || t.fps || t.adjust);
+    if (onlyTrim && !vids.some((f) => (f.cuts || []).length)) return "Mark at least one time window (⟦ Start here … End here ⟧).";
   }
   if (step === "files" && !selectedFiles().length) return onlyJoin() ? "Select at least one joined video." : "Select at least one file.";
   if (step === "draw") {
@@ -565,6 +572,10 @@ function updateNav() {
   } else if (S.step === "draw" && missingAreas().length) {
     note = `${missingAreas().length} file(s) without area will be ${S.settings.no_roi === "full" ? "processed whole" : "skipped"}.`;
   } else if (S.step === "files" && !prob) note = `${selectedFiles().length} file${selectedFiles().length === 1 ? "" : "s"} selected`;
+  else if (S.step === "cut" && !prob) {
+    const vids = selectedFiles().filter((f) => f.kind === "video"), n = vids.filter((f) => (f.cuts || []).length).length;
+    note = n ? `${n} of ${vids.length} video${vids.length === 1 ? "" : "s"} cut` + (n < vids.length ? " · the others stay whole" : "") : "No windows yet – videos stay whole";
+  }
   else if (S.step === "join" && !prob) note = S.join.groups.length
     ? `${S.join.groups.length} video${S.join.groups.length === 1 ? "" : "s"} will be joined` : "No groups – nothing will be joined.";
   $("#stepNote").innerHTML = note;
@@ -593,6 +604,7 @@ function goStep(step) {
   if (step === "process") renderReview();
   if (step === "settings") adjPreview();
   if (step === "join") (S.join ? renderJoin() : loadJoins());
+  if (step === "cut") renderCut();
   if (step === "done") renderDone();
   updateNav();
 }
@@ -609,6 +621,126 @@ async function leaveFile() {
   if (confirm(`Save the area you drew on "${dname(S.files[S.cur])}" before leaving it?`)) return await saveRoi();
   return true;
 }
+
+// ============================================================================ step: cut in time
+// S.cut = { name, t (s), pend (start s of a window being made) }; windows live in f.cuts (saved in cuts.json)
+S.cut = { name: null, t: 0, pend: null };
+const cutInfo = {};
+const cutVideos = () => selectedFiles().filter((f) => f.kind === "video");
+const cutFile = () => S.files.find((f) => f.name === S.cut.name);
+const fmtT = (t) => { t = Math.max(0, t || 0); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t - 60 * Math.floor(t / 60);
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + x.toFixed(2).padStart(5, "0"); };
+function parseT(v) {
+  v = String(v).trim().replace(",", "."); if (!v) return NaN;
+  return v.split(":").reduce((a, x) => a * 60 + parseFloat(x || 0), 0);
+}
+async function renderCut() {
+  const vids = cutVideos();
+  if (!vids.find((f) => f.name === S.cut.name)) { S.cut.name = vids[0] ? vids[0].name : null; S.cut.pend = null; S.cut.t = 0; }
+  $("#cutList").innerHTML = vids.map((f) => `<li class="${f.name === S.cut.name ? "active" : ""}" data-n="${esc(f.name)}">
+      <span>${(f.cuts || []).length ? "✂️" : "⬜️"}</span><span>${ficon(f)}</span>
+      <span class="fname" title="${esc(f.name)}">${esc(f.label || f.name)}</span>
+      <span class="small muted">${(f.cuts || []).length ? f.cuts.length + "×" : "whole"}</span></li>`).join("") ||
+    '<li class="muted small">No videos selected.</li>';
+  $$("#cutList li[data-n]").forEach((li) => (li.onclick = () => { S.cut = { name: li.dataset.n, t: 0, pend: null }; renderCut(); }));
+  const n = vids.filter((f) => (f.cuts || []).length).length;
+  $("#cutSummary").textContent = `${n} of ${vids.length} cut`;
+  $(`input[name=trim_mode][value=${S.settings.trim_mode || "separate"}]`).checked = true;
+  const f = cutFile();
+  $$(".cutcard button, #cutSlider").forEach((b) => (b.disabled = !f));
+  if (!f) return;
+  if (!cutInfo[f.name]) {
+    try { cutInfo[f.name] = await api("/api/info?" + qs({ folder: S.folder, name: f.name })); }
+    catch (e) { toast(e.message, true); return; }
+  }
+  const inf = cutInfo[f.name];
+  $("#cutSlider").max = inf.duration || 0; $("#cutSlider").step = 1 / (inf.fps || 30);
+  renderCutWins(); cutShow(S.cut.t, true);
+}
+function cutFps() { const i = cutInfo[S.cut.name]; return (i && i.fps) || 30; }
+function cutDur() { const i = cutInfo[S.cut.name]; return (i && i.duration) || 0; }
+const snap = (t) => Math.min(Math.max(0, Math.round(t * cutFps()) / cutFps()), cutDur());
+let cutTimer;
+function cutShow(t, exact = false) {
+  const f = cutFile(); if (!f) return;
+  S.cut.t = t = snap(t);
+  $("#cutSlider").value = t;
+  const fr = Math.round(t * cutFps());
+  $("#cutTime").textContent = `${fmtT(t)} / ${fmtT(cutDur())} · frame ${fr}`;
+  const pc = (x) => (cutDur() ? (100 * x) / cutDur() : 0) + "%";
+  $("#tlHead").style.left = pc(t);
+  const pend = S.cut.pend;
+  $("#tlPend").classList.toggle("hidden", pend == null);
+  if (pend != null) { const a = Math.min(pend, t), b = Math.max(pend, t); $("#tlPend").style.left = pc(a); $("#tlPend").style.width = `calc(${pc(b)} - ${pc(a)})`; }
+  $("#cutEnd").disabled = pend == null || Math.abs(t - pend) < 1 / cutFps();
+  $("#cutStart").textContent = pend == null ? "⟦ Start here" : "⟦ Start here (again)";
+  const img = $("#cutImg"), load = (fast) => {
+    $("#cutBusy").classList.remove("hidden");
+    img.onload = img.onerror = () => $("#cutBusy").classList.add("hidden");
+    img.src = "/api/frame?" + qs({ folder: S.folder, name: f.name, t: t.toFixed(3), w: 960, fast: fast ? 1 : 0 });
+  };
+  clearTimeout(cutTimer);
+  if (exact) load(false);
+  else { load(true); cutTimer = setTimeout(() => load(false), 300); }   // quick picture while moving, exact frame when you stop
+}
+function renderCutWins() {
+  const f = cutFile(), wins = (f && f.cuts) || [], d = cutDur();
+  $("#tlWins").innerHTML = wins.map(([a, b]) => `<div class="w" style="left:${(100 * a) / d}%;width:${(100 * (b - a)) / d}%" title="${fmtT(a)} → ${fmtT(b)}"></div>`).join("");
+  $("#cutWins").innerHTML = wins.length ? wins.map(([a, b], i) => `<div class="cutwin">
+      <b>${i + 1}</b><input type="text" value="${fmtT(a)}" data-i="${i}" data-k="0" title="Start (m:ss.ss)">
+      <span>→</span><input type="text" value="${fmtT(b)}" data-i="${i}" data-k="1" title="End (m:ss.ss), not included">
+      <span class="d">${fmtT(b - a)} long</span>
+      <button data-go="${i}" title="Show the start of this window">▶ go</button><button data-del="${i}" title="Remove this window">✕</button></div>`).join("")
+    : `<div class="cutempty">No windows yet – this video stays whole.</div>`;
+  $$("#cutWins input").forEach((inp) => (inp.onchange = () => {
+    const v = parseT(inp.value); if (isNaN(v)) { toast("Write the time as m:ss.ss, e.g. 1:05.5", true); renderCutWins(); return; }
+    const w = wins.map((x) => [...x]); w[+inp.dataset.i][+inp.dataset.k] = snap(v); saveCuts(w);
+  }));
+  $$("#cutWins [data-go]").forEach((b) => (b.onclick = () => cutShow(wins[+b.dataset.go][0], true)));
+  $$("#cutWins [data-del]").forEach((b) => (b.onclick = () => saveCuts(wins.filter((_, i) => i !== +b.dataset.del))));
+}
+let cutRefresh;
+async function saveCuts(wins, name = S.cut.name) {
+  try {
+    const d = await api("/api/cuts", { folder: S.folder, name, windows: wins });
+    const f = S.files.find((x) => x.name === name); if (f) f.cuts = d.windows;
+  } catch (e) { toast(e.message, true); }
+  renderCut(); updateNav();
+  clearTimeout(cutRefresh); cutRefresh = setTimeout(() => refreshFiles(), 600);   // output names change
+}
+$("#cutSlider").addEventListener("input", (e) => cutShow(+e.target.value));
+$("#timeline").addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(); cutShow(((e.clientX - r.left) / r.width) * cutDur()); });
+$("#cutM1s").onclick = () => cutShow(S.cut.t - 1);
+$("#cutP1s").onclick = () => cutShow(S.cut.t + 1);
+$("#cutM1f").onclick = () => cutShow(S.cut.t - 1 / cutFps(), true);
+$("#cutP1f").onclick = () => cutShow(S.cut.t + 1 / cutFps(), true);
+$("#cutStart").onclick = () => { S.cut.pend = S.cut.t; cutShow(S.cut.t, true); toast("Start set – now find the end and press End here ⟧"); };
+$("#cutEnd").onclick = () => {
+  const f = cutFile(), a = Math.min(S.cut.pend, S.cut.t), b = Math.max(S.cut.pend, S.cut.t);
+  S.cut.pend = null; saveCuts([...((f && f.cuts) || []), [a, b]]);
+};
+$("#btnCutClear").onclick = () => { S.cut.pend = null; saveCuts([]); };
+$("#btnCutAll").onclick = async () => {
+  const f = cutFile(); if (!f) return;
+  const targets = cutVideos().map((x) => x.name).filter((n) => n !== f.name);
+  if (!targets.length) return toast("There is only this video.");
+  if (!confirm(`Use the ${(f.cuts || []).length} window(s) of this video on the other ${targets.length} video(s)? Their own windows are replaced.`)) return;
+  try {
+    const d = await api("/api/cuts/copy", { folder: S.folder, name: f.name, targets });
+    S.files.forEach((x) => { if (d.cuts[x.name]) x.cuts = d.cuts[x.name]; });
+    toast(`Same windows on ${d.copied.length} video(s) (shortened where a video is shorter).`);
+  } catch (e) { toast(e.message, true); }
+  renderCut(); updateNav(); refreshFiles();
+};
+$$("input[name=trim_mode]").forEach((r) => (r.onchange = () => saveSettings({ trim_mode: r.value })));
+document.addEventListener("keydown", (e) => {
+  if (S.step !== "cut" || e.target.closest("input,textarea,select") || $("#home") && !$("#home").classList.contains("hidden")) return;
+  const fr = 1 / cutFps();
+  if (e.key === "ArrowLeft") { cutShow(S.cut.t - (e.shiftKey ? 1 : fr), !e.shiftKey); e.preventDefault(); }
+  else if (e.key === "ArrowRight") { cutShow(S.cut.t + (e.shiftKey ? 1 : fr), !e.shiftKey); e.preventDefault(); }
+  else if (e.key === "[") $("#cutStart").click();
+  else if (e.key === "]" && !$("#cutEnd").disabled) $("#cutEnd").click();
+});
 
 // ============================================================================ step: join split recordings
 // S.join = { videos: [{name, duration, size, fps, codec, created}], groups: [{name, parts, problems}], suggestions, sel }
@@ -1054,6 +1186,7 @@ $("#btnReset").onclick = async () => {
 function describeTasks(s) {
   const t = s.tasks, parts = [];          // in the order they are applied
   if (t.join) parts.push("join");
+  if (t.trim) parts.push("cut in time");
   if (t.fps) parts.push(`${s.fps} fps`);
   if (t.crop) parts.push("crop");
   if (t.resize) parts.push(s.resize_mode === "percent" ? `resize ${s.percent}%` :
@@ -1082,6 +1215,13 @@ function renderReview() {
   if (t.join) lines.push(["🔗", nj ? `Join ${nj} split recording${nj === 1 ? "" : "s"}` : "Join: no joined videos selected",
     (onlyJoin() ? "parts copied one after the other – nothing re-encoded, pictures unchanged" : "parts played one after the other, then the steps below run on the whole video") +
     (nj ? " · " + use.filter((f) => f.parts).map((f) => `${esc(f.label)} = ${f.parts.length} parts`).join(", ") : "")]);
+  if (t.trim) {
+    const cut = use.filter((f) => f.kind === "video" && (f.cuts || []).length), nw = cut.reduce((a, f) => a + f.cuts.length, 0);
+    const sep = (S.settings.trim_mode || "separate") === "separate";
+    lines.push(["⏳", cut.length ? `Cut in time: ${nw} window${nw === 1 ? "" : "s"} in ${cut.length} video${cut.length === 1 ? "" : "s"}` : "Cut in time: no windows – videos stay whole",
+      cut.length ? (sep ? "each window becomes its own video (name_start-end.mp4)" : "the windows of a video are put one after the other in one video (name_cut.mp4)") +
+        " · cut exactly at the frames you chose" + (nv > cut.length ? ` · ${nv - cut.length} video${nv - cut.length === 1 ? " stays" : "s stay"} whole` : "") : ""]);
+  }
   if (t.fps) lines.push(["⏱", `Frame rate → ${s.fps} fps`, "frames are picked (the one closest to every 1/" + s.fps + " s), never blended" + (nv ? "" : " · no videos selected, nothing to change")]);
   if (t.crop) lines.push(["✂️", "Crop to the areas you drew", "pixels inside copied exactly · outside " + (s.background === "transparent" ? "transparent" : esc(s.background))]);
   if (t.adjust) lines.push(["🎨", adjText(s) ? "Adjust the picture" : "Convert (picture unchanged)",
@@ -1302,7 +1442,7 @@ $("#btnAdjReset").onclick = () => saveSettings({ brightness: 0, contrast: 1, gam
 
 // ============================================================================ home & tasks
 function renderChips() {
-  const t = T(), names = { join: "Join", crop: "Crop", resize: "Resize", fps: "Frame rate", adjust: "Convert & adjust" };
+  const t = T(), names = { join: "Join", trim: "Cut in time", crop: "Crop", resize: "Resize", fps: "Frame rate", adjust: "Convert & adjust" };
   $("#taskChips").innerHTML = Object.keys(names).filter((k) => t[k]).map((k) => `<span class="chip">${names[k]}</span>`).join("") ||
     '<span class="chip off">nothing</span>';
 }
@@ -1334,8 +1474,8 @@ function applyTasks() {
 
   $("#drawInfo").dataset.help = t.crop ? "draw" : "preview";
   updateAreaMode();
-  $("#settingsSub").textContent = "Done in this order: " + ["join", "fps", "crop", "resize", "adjust"].filter((k) => t[k])
-    .map((k) => ({ join: "join", fps: "frame rate", crop: "crop", resize: "resize", adjust: "adjust" }[k])).concat(["save"]).join(" → ");
+  $("#settingsSub").textContent = "Done in this order: " + ["join", "trim", "fps", "crop", "resize", "adjust"].filter((k) => t[k])
+    .map((k) => ({ join: "join", trim: "cut in time", fps: "frame rate", crop: "crop", resize: "resize", adjust: "adjust" }[k])).concat(["save"]).join(" → ");
   renderChips(); renderFiles(); renderRunSummary(); draw();
 }
 function renderHome() {

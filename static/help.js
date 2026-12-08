@@ -1,5 +1,19 @@
 /* Texts for the (i) bubbles and the Help window. */
 window.INFO = {
+  task_trim: `<p>Keep only the parts of a video you need – e.g. the 10 minutes of the test inside a long recording, or
+    several trials. In its own step you scrub through each video and mark <b>⟦ Start</b> and <b>End ⟧</b> of one or more
+    time windows.</p><p>Each window becomes its own video, or all the windows of a video are put together in one. Cutting is
+    done in the same single pass as the other tools, exactly at the frames you chose.</p>`,
+  trim: `<p><b>How to mark a window</b>: move the slider (or click the time bar) to the first frame you want, press
+    <b>⟦ Start here</b> (or the <kbd>[</kbd> key), go to the end, press <b>End here ⟧</b> (<kbd>]</kbd>). ← → move one
+    frame, Shift+← → one second. The picture is a quick preview while you move and the exact frame when you stop.</p>
+    <p>The start frame is kept, the end frame is not (a window 0:10.00 → 0:20.00 at 30 fps = exactly 300 frames). You can
+    also type the times (m:ss.ss). Overlapping windows are merged.</p>
+    <p><b>Each window → its own video</b>: <code>name_00m10s-00m20s.mp4</code>, one per window.<br>
+    <b>All windows → one video</b>: <code>name_cut.mp4</code>, the windows one after the other without the gaps.</p>
+    <p><b>Use for all videos</b> copies the windows to every selected video (same protocol timing); a shorter video gets
+    them shortened. Videos without windows stay whole. Windows are saved in <code>cuts.json</code> in your folder, and the
+    kept times are written to <code>processing_params.json</code>.</p>`,
   adjust: `<p><b>Convert</b>: videos are always saved as <b>MP4 (H.264)</b>, the format every player, PowerPoint and DeepLabCut
     read. So .mov, .avi, .mkv or GoPro HEVC files come out as .mp4. To only convert, choose just this task (or the
     <i>Convert to MP4</i> recipe) and leave the sliders in the middle.</p>
@@ -141,12 +155,13 @@ window.HELP = [
       <tr><th>Task</th><th>What it does</th></tr>
       <tr><td>🔗 Join</td><td>Videos split in several files (camera restarted, GoPro chapters) become one video, before anything else.</td></tr>
       <tr><td>🎨 Convert &amp; adjust</td><td>Save videos as MP4 (from MOV, AVI…) and change brightness, contrast, midtones, colours.</td></tr>
+      <tr><td>⏳ Cut in time</td><td>Keep only the time windows you choose – each as its own video, or together in one.</td></tr>
       <tr><td>✂️ Crop</td><td>Keep an area (circle, rectangle, square, polygon); outside = colour or transparent.</td></tr>
       <tr><td>⤡ Resize</td><td>Fit in a box, exact size (borders / fill / stretch) or percentage. Smaller = downsampling.</td></tr>
       <tr><td>⏱ Frame rate</td><td>Videos: keep fewer frames per second.</td></tr>
     </table>
     <p>Combine them freely. CropKit always applies them in one pass, in this order:</p>
-    <p><b>⓪ join → ① drop frames → ② crop → ③ resize → ③b adjust → ④ background / border → ⑤ save</b></p>
+    <p><b>⓪ join → cut in time → ① drop frames → ② crop → ③ resize → ③b adjust → ④ background / border → ⑤ save</b></p>
     <ul>
       <li><b>Frames first</b>: every later step only touches the frames you keep – the biggest speed-up.</li>
       <li><b>Crop before resize</b>: the area is exact in the original pixels, and no time or quality is spent resizing
@@ -167,6 +182,10 @@ window.HELP = [
     <h3>🎨 Convert &amp; adjust</h3>
     <p>Videos are always re-encoded as MP4 (H.264). Brightness, contrast, midtones and colour change each pixel's value with one
     formula (no blur, no sharpening, nothing moves), after crop and resize and before the border colour.</p>
+    <h3>⏳ Cut in time</h3>
+    <p>With one window CropKit jumps straight to its start and reads only that part; with several windows in one video it keeps
+    only the frames inside them and restarts the clock, so there are no gaps. Sound is cut the same way. Frame-exact,
+    because the video is re-encoded anyway.</p>
     <h3>🔗 Join</h3>
     <p>The parts are read one after the other (ffmpeg “concat”) as one continuous video; nothing is blended at the joins. With
     only Join chosen, the compressed data is copied as it is – no decoding, no re-encoding, no quality change, same file type.

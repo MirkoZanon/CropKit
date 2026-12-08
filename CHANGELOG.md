@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.0
+- **Cut in time** – a new tool on Home (next to Join): keep only the time windows you choose.
+  - Its own step after Files: scrub through each video (slider, click on the time bar, ← → one frame, Shift ± 1 s),
+    press **⟦ Start here** and **End here ⟧** (or the [ and ] keys); as many windows as you like; times can be typed.
+  - **Each window → its own video** (`name_00m10s-00m20s.mp4`) or **All windows → one video** (`name_cut.mp4`, gaps removed).
+  - **Use for all videos**: the same windows on every selected video (shortened for shorter videos).
+  - Frame-exact (start frame kept, end frame not), sound cut the same way, in the same single pass as the other tools;
+    works on joined videos too. Saved in `cuts.json`; kept times written to `processing_params.json`.
+
 ## 1.10.0
 - **Convert & adjust** – a new task on Home (and the recipe **Convert to MP4**):
   - **Convert**: MOV, AVI, MKV, GoPro HEVC… are saved as **MP4 (H.264)**, which plays everywhere and DeepLabCut reads.

@@ -30,11 +30,18 @@
       <h1>What do you want to do?</h1>
       <p class="hm-sub">Pick one or more – CropKit does them together, in one go.
         <span class="info" data-help="order">i</span></p>
+      <div class="timetasks">
       <button class="task jointask" data-task="join">
         <span class="tcheck"></span><span class="ticon">🔗</span>
-        <span class="jt"><b>Join split videos</b><small>A recording that stopped and restarted (GoPro chapters, “…_suite”, part 1, 2…)
-          becomes one video – done first, before anything else <span class="info" data-help="task_join">i</span></small></span>
+        <span class="jt"><b>Join split videos</b><small>A recording that stopped and restarted (GoPro chapters, “…_suite”,
+          part 1, 2…) becomes one video <span class="info" data-help="task_join">i</span></small></span>
       </button>
+      <button class="task jointask" data-task="trim">
+        <span class="tcheck"></span><span class="ticon">⏳</span>
+        <span class="jt"><b>Cut in time</b><small>Keep only the time windows you choose – each as its own video, or
+          together in one <span class="info" data-help="task_trim">i</span></small></span>
+      </button>
+      </div>
       <div class="tasks">
         <button class="task" data-task="crop">
           <span class="tcheck"></span><span class="ticon">✂️</span>
@@ -112,6 +119,47 @@
         </aside>
       </div>
     </div>
+  </section>
+
+  <!-- step: cut in time -->
+  <section class="pane draw" data-pane="cut">
+    <aside class="panel files">
+      <div class="panelhead"><h2>Videos <span class="info" data-help="trim">i</span></h2>
+        <div class="small muted" id="cutSummary"></div></div>
+      <ul id="cutList" class="filelist"></ul>
+    </aside>
+    <section class="panel editor cutcard">
+        <div class="stephint">
+          <span class="stepicon">⏳</span>
+          <div><b>Choose the time windows to keep</b>
+            <div class="small muted" id="cutSub">Find the start, press <b>⟦ Start here</b>, find the end, press <b>End here ⟧</b>.
+              Add as many windows as you like. Videos without windows stay whole.</div></div>
+        </div>
+        <div class="cutstage"><img id="cutImg" alt=""><div class="cutbusy hidden" id="cutBusy">…</div></div>
+        <div class="timeline" id="timeline"><div class="tlwins" id="tlWins"></div><div class="tlpend hidden" id="tlPend"></div>
+          <div class="tlhead" id="tlHead"></div></div>
+        <input type="range" id="cutSlider" min="0" max="1" step="0.001" value="0">
+        <div class="cutctl">
+          <button id="cutM1s" title="1 second back (Shift+←)">−1 s</button>
+          <button id="cutM1f" title="1 frame back (←)">◀ frame</button>
+          <span class="cuttime" id="cutTime">0:00.00</span>
+          <button id="cutP1f" title="1 frame forward (→)">frame ▶</button>
+          <button id="cutP1s" title="1 second forward (Shift+→)">+1 s</button>
+          <div class="spacer"></div>
+          <button class="primary" id="cutStart" title="Start a window at this frame ( [ )">⟦ Start here</button>
+          <button class="primary" id="cutEnd" title="End the window at this frame ( ] )" disabled>End here ⟧</button>
+        </div>
+        <div class="cutwins" id="cutWins"></div>
+        <div class="cutfoot">
+          <div class="seg" id="trimMode">
+            <label><input type="radio" name="trim_mode" value="separate"><span>Each window → its own video</span></label>
+            <label><input type="radio" name="trim_mode" value="together"><span>All windows → one video</span></label>
+          </div>
+          <div class="spacer"></div>
+          <button id="btnCutAll" title="Use the same windows on every selected video (fixed protocol timing)">Use for all videos</button>
+          <button id="btnCutClear" title="Remove all windows of this video – it stays whole">Keep whole video</button>
+        </div>
+    </section>
   </section>
 
   <!-- step: files -->
