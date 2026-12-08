@@ -158,7 +158,7 @@ label.radio small { display: block; color: var(--muted); font-size: 12px; }
 .stepnav #btnNext { font-size: 15px; padding: 9px 22px; border-radius: 11px; }
 /* files step */
 .filetable { display: flex; flex-direction: column; gap: 4px; }
-.frow { display: grid; grid-template-columns: 22px 26px 1fr auto auto; gap: 10px; align-items: center; padding: 9px 12px;
+.frow { display: grid; grid-template-columns: 22px 26px minmax(0,1fr) auto auto auto; gap: 10px; align-items: center; padding: 9px 12px;
   border: 1px solid var(--line-soft); border-radius: 11px; background: #fff; cursor: pointer; }
 .frow:hover { border-color: #c7d6f3; }
 .frow.off { opacity: .55; }
@@ -606,3 +606,26 @@ button.tp { font: inherit; text-align: left; cursor: pointer; }
 .drow .dres { flex-basis: 100%; padding-left: 28px; font-size: 12px; color: #4b5563; }
 .drow .dres { grid-column: 2 / -1; padding-left: 0; margin-top: -4px; }
 .drow .dres .qb { margin-left: 6px; }
+
+/* ---- turning (orientation) and zoom on every picture */
+.turnbar { position: absolute; left: 10px; top: 10px; z-index: 4; display: flex; gap: 4px; align-items: center;
+  background: rgba(20,22,27,.72); padding: 4px 6px; border-radius: 9px; color: #e6ebf3; font-size: 12px; }
+.turnbar button { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.22); padding: 2px 8px; min-width: 30px; font-size: 14px; }
+.turnbar button:hover { background: rgba(255,255,255,.14); }
+.turnbar label { display: flex; gap: 4px; align-items: center; margin-left: 4px; cursor: pointer; white-space: nowrap; }
+.turnbar .tw { margin-left: 4px; opacity: .85; white-space: nowrap; }
+.turnbar .tw.on { color: #ffd479; opacity: 1; font-weight: 600; }
+.turnbar.inline { position: static; background: #eef2f8; color: inherit; margin-right: 8px; }
+.turnbar.inline button { color: inherit; border-color: #c9d3e3; }
+.turnbar.inline .tw.on { color: #b26a00; }
+.cutzoom { position: absolute; inset: 0; transform-origin: 0 0; }
+.cutstage .cutzoom video, .cutstage .cutzoom img { position: absolute; max-width: none; max-height: none; margin: 0; inset: auto; }
+.cutstage.zoomed { cursor: grab; } .cutstage.panning { cursor: grabbing; }
+.zoombar { position: absolute; right: 10px; top: 10px; z-index: 4; display: flex; gap: 4px; align-items: center;
+  background: rgba(20,22,27,.72); padding: 4px 6px; border-radius: 9px; color: #e6ebf3; font-size: 12px; }
+.zoombar button { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.22); padding: 2px 8px; }
+.zoombar span { min-width: 38px; text-align: center; }
+.cutstage .cutbusy { top: 46px; z-index: 4; }
+.frow .fi { color: var(--muted); font-size: 12.5px; white-space: nowrap; display: flex; gap: 10px; }
+.frow .fi b { color: var(--text, #1d2433); font-weight: 600; }
+.badge.turn { background: #fff4dd; color: #8a5300; }

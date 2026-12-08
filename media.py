@@ -391,6 +391,122 @@ def fit_circle(pts):
     return float(cx), float(cy), float(math.sqrt(max(c[2] + cx ** 2 + cy ** 2, 0)))
 
 
+# ---------------------------------------------------------------------------- orientation (turn / mirror)
+# Per file: {"rot": 0|90|180|270 (clockwise), "flip": bool (mirror left-right, after turning)}. Applied FIRST (before the
+# crop), so areas are drawn on – and stored for – the turned picture. Only whole-pixel rearrangements: nothing is lost.
+def clean_orient(o) -> dict | None:
+    if not o:
+        return None
+    rot = int(o.get("rot", 0)) % 360
+    rot = rot if rot in (0, 90, 180, 270) else 0
+    flip = bool(o.get("flip"))
+    return None if (rot == 0 and not flip) else {"rot": rot, "flip": flip}
+
+
+def oriented_size(size, o) -> tuple:
+    W, H = size
+    o = clean_orient(o)
+    return (H, W) if o and o["rot"] in (90, 270) else (W, H)
+
+
+def _orient_matrix(o, W, H):
+    """3×3 matrix: original pixel coordinates -> oriented (W, H = original size)."""
+    o = clean_orient(o) or {"rot": 0, "flip": False}
+    r = o["rot"]
+    if r == 90:
+        M, W2 = np.array([[0, -1, H], [1, 0, 0], [0, 0, 1]], float), H
+    elif r == 180:
+        M, W2 = np.array([[-1, 0, W], [0, -1, H], [0, 0, 1]], float), W
+    elif r == 270:
+        M, W2 = np.array([[0, 1, 0], [-1, 0, W], [0, 0, 1]], float), H
+    else:
+        M, W2 = np.eye(3), W
+    if o["flip"]:
+        M = np.array([[-1, 0, W2], [0, 1, 0], [0, 0, 1]], float) @ M
+    return M
+
+
+def reorient_roi(roi, old, new, orig_size):
+    """An area drawn on the picture turned as `old`, moved to the picture turned as `new` – it stays on the same
+    content. orig_size = (W, H) of the file as filmed."""
+    if not roi:
+        return roi
+    W, H = orig_size
+    T = _orient_matrix(new, W, H) @ np.linalg.inv(_orient_matrix(old, W, H))
+    def tp(x, y):
+        v = T @ np.array([x, y, 1.0])
+        return round(float(v[0]), 2), round(float(v[1]), 2)
+    W2, H2 = oriented_size(orig_size, new)
+    r = dict(roi, W=int(W2), H=int(H2))
+    sh = roi.get("shape")
+    if sh == "circle":
+        r["cx"], r["cy"] = tp(roi["cx"], roi["cy"])
+    elif sh in ("rectangle", "square"):
+        (xa, ya), (xb, yb) = tp(roi["x0"], roi["y0"]), tp(roi["x1"], roi["y1"])
+        r.update(x0=min(xa, xb), y0=min(ya, yb), x1=max(xa, xb), y1=max(ya, yb))
+    elif sh == "polygon":
+        r["pts"] = [list(tp(x, y)) for x, y in roi["pts"]]
+    if roi.get("points"):                      # the clicked points (used to show/edit the shape again)
+        r["points"] = [list(tp(x, y)) for x, y in roi["points"]]
+    return r
+
+
+def turn_orient(o, action):
+    """New orientation after a button press as seen on screen: right / left (90°), flip (mirror), reset."""
+    o = clean_orient(o) or {"rot": 0, "flip": False}
+    if action == "reset":
+        return None
+    rot, flip = o["rot"], o["flip"]
+    if action in ("right", "left"):
+        step = 90 if action == "right" else -90
+        rot = (rot - step if flip else rot + step) % 360   # mirrored: the picture turns the other way round
+    elif action == "flip":
+        flip = not flip
+    else:
+        raise ValueError("unknown turn " + str(action))
+    return clean_orient({"rot": rot, "flip": flip})
+
+
+def orient_image(im, o):
+    o = clean_orient(o)
+    if not o:
+        return im
+    T = Image.Transpose
+    im = {90: lambda i: i.transpose(T.ROTATE_270), 180: lambda i: i.transpose(T.ROTATE_180),
+          270: lambda i: i.transpose(T.ROTATE_90)}.get(o["rot"], lambda i: i)(im)
+    return im.transpose(T.FLIP_LEFT_RIGHT) if o["flip"] else im
+
+
+def orient_filters(o) -> list:
+    o = clean_orient(o)
+    if not o:
+        return []
+    f = {90: ["transpose=1"], 180: ["hflip", "vflip"], 270: ["transpose=2"]}.get(o["rot"], [])
+    return f + (["hflip"] if o["flip"] else [])
+
+
+def orient_words(o) -> str:
+    o = clean_orient(o)
+    if not o:
+        return "as filmed"
+    w = {0: "", 90: "turned 90° right", 180: "turned upside down (180°)", 270: "turned 90° left"}[o["rot"]]
+    return ", ".join(x for x in (w, "mirrored" if o["flip"] else "") if x)
+
+
+def load_orient(folder) -> dict:
+    try:
+        return json.loads((Path(folder) / "orientation.json").read_text()).get("files", {})
+    except Exception:
+        return {}
+
+
+def save_orient(folder, d: dict):
+    p = Path(folder) / "orientation.json"
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"files": {k: v for k, v in d.items() if clean_orient(v)}}, indent=2))
+    os.replace(tmp, p)
+
+
 def roi_from_points(shape, pts, W, H) -> dict | None:
     """ROI dict from clicked points (original pixels); None if there are not enough points."""
     pts = [(float(x), float(y)) for x, y in pts]
@@ -927,9 +1043,9 @@ def adjust_image(im: Image.Image, adj) -> Image.Image:
 
 
 # ============================================================================ images
-def process_image(src, dst, roi, size, canvas, background="black", quality=92, post=None, adjust=None):
+def process_image(src, dst, roi, size, canvas, background="black", quality=92, post=None, adjust=None, orient=None):
     """Crop + mask + resize one image with Pillow (post: centre cut after resizing)."""
-    im = ImageOps.exif_transpose(Image.open(src)).convert("RGBA")
+    im = orient_image(ImageOps.exif_transpose(Image.open(src)).convert("RGBA"), orient)   # turned first
     x0, y0, w, h = crop_box(roi)
     crop = im.crop((x0, y0, x0 + w, y0 + h))           # beyond the image -> transparent
     method = Image.BOX if resample_method((w, h), size) == "area" else Image.BICUBIC   # BOX = area averaging
@@ -989,7 +1105,7 @@ _BEST_MODE: dict = {}
 
 
 def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix_fmt=None, post=None, adjust=None,
-                 select=None):
+                 select=None, orient=None):
     """ffmpeg graph: fps -> [hw download] -> (pad if ROI leaves frame) -> crop -> scale -> [mask] -> [centre cut]
     -> [centre pad]. This order is the fastest: frames are dropped first, everything else works on fewer,
     smaller pictures."""
@@ -1011,6 +1127,7 @@ def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix
             # so output frame n = original frame at time n/fps, starting with the very first frame
             chain.append(f"fps=fps={fps}:round=up")
         chain += hw
+    chain += orient_filters(orient)      # turn / mirror first: the area was drawn on the turned picture
     if p > 0:
         chain.append(f"pad=iw+{2 * p}:ih+{2 * p}:{p}:{p}:{hexcol}")
         x0 += p
@@ -1102,7 +1219,7 @@ def make_video_mask(roi, size, path, background):
 def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf=20, preset="veryfast",
                   hwaccel=True, audio=False, work_dir=None, log_path=None, progress=None,
                   cancel: threading.Event | None = None, procs: set | None = None, post=None, copy=False,
-                  adjust=None, windows=None, codec="h264"):
+                  adjust=None, windows=None, codec="h264", orient=None):
     """Crop + mask + downsample one video with ffmpeg.
     progress(fraction, text) is called while running. Returns (ok, decode_mode, error_text)."""
     _need_ffmpeg()
@@ -1149,7 +1266,7 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
                    *(["-movflags", "+faststart"] if ext in (".mp4", ".mov", ".m4v") else []), str(tmp)]
         else:
             graph = build_filter(roi, size, canvas, out_fps, mask is not None, background, after_fps,
-                                 info["pix_fmt"], post, adjust, select)
+                                 info["pix_fmt"], post, adjust, select, orient)
             if keep_audio and audio_filter:
                 graph += f";[0:a:0]{audio_filter}[aout]"
             cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-progress", "pipe:1", *copyts, *in_args,

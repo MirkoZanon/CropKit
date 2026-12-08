@@ -120,11 +120,17 @@ because it supports the hardware video decoder. Check in **Help → System check
 6. **Done** – a summary of what was made, with *Show results*, *Process another folder* or *Change settings & run again*. One progress bar per file (%, time left, speed). New files go to `processed/` next to your files
    (or the output folder you chose).
 
+**Turning (⟲ ⟳ ⇋ ↺)** – a camera mounted sideways or upside down? Use the buttons on the picture (in Cut in time,
+Draw areas and Review) to turn a file by 90° or mirror it; *all files* does it for every selected file. Turning is
+done first and is lossless: you draw on the turned picture and the result is saved turned. Turning after drawing an
+area moves the area with the picture. The turn of each file is saved in `orientation.json`. In Cut in time you can
+also zoom (+ / −, mouse wheel, drag).
+
 The areas you draw are saved in `rois.json` next to your files, so you can stop and continue later,
 or process the same files again with different settings.
 
 **Order of the steps.** Whatever you combine, CropKit works in one pass in this order:
-**join → cut in time → drop frames → crop → resize → adjust → background / border → save** – frames first (every later step only touches the frames you
+**join → cut in time → drop frames → turn → crop → resize → adjust → background / border → save** – frames first (every later step only touches the frames you
 keep), crop before resize (exact area, no work on pixels that are thrown away), and the file is encoded only once.
 
 **Recipes:** *DeepLabCut* (crop arena, 720 × 720, 10 fps) · *Clip for slides* (crop, transparent outside) ·
@@ -168,7 +174,7 @@ The app shows this live in a *How it's done* note in each card, with the numbers
 In the output folder:
 - one file per input, **same name** (extension may change: `.mp4` for videos, `.mov`/`.webm` if transparent,
   images as chosen);
-- `processing_params.json` – for every file: the area, crop origin and size, scale and offset in the output; for joined
+- `processing_params.json` – for every file: the turn (if any), the area, crop origin and size, scale and offset in the output; for joined
   videos also the parts and where each one starts (`part_start_s`);
 - `_logs/` – ffmpeg logs of the videos (look here if one fails).
 

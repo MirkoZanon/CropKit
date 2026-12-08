@@ -535,6 +535,7 @@ def file_list(folder: Path):
     files = []
     copy = only_join()
     cuts = media.load_cuts(folder)
+    ors = {k: media.clean_orient(v) for k, v in media.load_orient(folder).items()}
     srcs = sources(folder)
     stems = out_stems(srcs, SETTINGS)
     for key, p in srcs.items():
@@ -542,7 +543,7 @@ def file_list(folder: Path):
         outs = [o for o, _, _ in outputs_for(p, kind, SETTINGS, cuts, copy, key, stems[key])]
         out = out_dir / outs[0]
         done = all((out_dir / o).exists() for o in outs)
-        f = dict(name=key, kind=kind, bytes=p.stat().st_size, roi=rois.get(key), done=done,
+        f = dict(name=key, kind=kind, bytes=p.stat().st_size, roi=rois.get(key), done=done, orient=ors.get(key),
                  output=outs[0] if len(outs) == 1 else f"{len(outs)} videos ({outs[0]}…)", outputs=outs,
                  cuts=cuts.get(key) or [],
                  done_info=(_describe_run(runs.get(key)) or
@@ -603,8 +604,13 @@ def files_info():
 
 @app.get("/api/info")
 def info():
-    f = _file(request.args.get("folder"), request.args.get("name"))
+    folder = _folder(request.args.get("folder"))
+    f = _file(folder, request.args.get("name"))
     i = dict(media.media_info(f))
+    o = orient_of(folder, K(folder, f))
+    i["orig_size"] = i.get("size")
+    i["size"] = media.oriented_size(i["size"], o) if i.get("size") else i.get("size")
+    i["orient"] = o
     if i["kind"] == "video":
         n = int(SETTINGS.get("preview_n", 40))
         dur = i.get("duration") or 0
@@ -619,17 +625,21 @@ _FRAME_LOCK = threading.Lock()
 
 @app.get("/api/frame")
 def frame():
-    f = _file(request.args.get("folder"), request.args.get("name"))
+    folder = _folder(request.args.get("folder"))
+    f = _file(folder, request.args.get("name"))
     t = float(request.args.get("t", 0) or 0)
     w = int(request.args.get("w", 0) or 0)            # 0 = full resolution
     fast = request.args.get("fast", "1") == "1"
-    key = (str(f), f.stat().st_mtime, round(t, 3), w, fast)
+    o = orient_of(folder, K(folder, f))                # pictures are shown turned, as they will be processed
+    key = (str(f), f.stat().st_mtime, round(t, 3), w, fast, json.dumps(o))
     with _FRAME_LOCK:
         data = _FRAME_CACHE.get(key)
         if data is not None:
             _FRAME_CACHE.move_to_end(key)
     if data is None:
-        im = media.grab_frame(f, t, width=w or None, fast=fast)
+        im = media.orient_image(media.grab_frame(f, t, width=w or None, fast=fast), o)
+        if w and o and o["rot"] in (90, 270) and im.width > w:     # keep the asked width after turning
+            im = im.resize((w, max(1, round(im.height * w / im.width))), Image.BOX)
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=88 if w else 93)
         data = buf.getvalue()
@@ -648,7 +658,7 @@ def adjust_preview():
     f = _file(folder, request.args.get("name"))
     t = float(request.args.get("t", 0) or 0)
     w = min(int(request.args.get("w", 520) or 520), 1600)
-    im = media.grab_frame(f, t, fast=True).convert("RGB")
+    im = media.orient_image(media.grab_frame(f, t, fast=True).convert("RGB"), orient_of(folder, K(folder, f)))
     roi = media.load_rois(folder).get(K(folder, f)) if SETTINGS["tasks"].get("crop") else None
     if roi and roi.get("shape") != "full":
         x0, y0, cw, ch = media.crop_box(roi)
@@ -928,7 +938,7 @@ def set_roi():
             rois.pop(key, None)
             roi = None
         else:
-            W, H = media.media_info(f)["size"]
+            W, H = osize(folder, f)
             roi = media.roi_from_points(d["shape"], d.get("points") or [], W, H)
             if roi is None:
                 raise ValueError("Not enough points for this shape.")
@@ -957,7 +967,7 @@ def copy_roi():
             if pk == fk or (only is not None and pk not in only) or (d.get("targets") != "all" and pk in rois):
                 continue
             try:
-                W, H = media.media_info(p)["size"]
+                W, H = osize(folder, p)
             except Exception:
                 skipped.append(pk); continue
             if (W, H) != (src["W"], src["H"]):
@@ -966,6 +976,35 @@ def copy_roi():
             copied.append(pk)
         media.save_rois(folder, rois)
     return jsonify(copied=copied, skipped=skipped)
+
+
+@app.post("/api/orient")
+def set_orient():
+    """Turn / mirror a file (and optionally others). Body: {folder, name, action: right|left|flip|reset,
+    names: [other files to give the same orientation]}. Drawn areas move with the picture (stay on the same content)."""
+    d = request.get_json(force=True) or {}
+    folder = _folder(d.get("folder"))
+    f = _file(folder, d.get("name"))
+    key = K(folder, f)
+    with _ROI_LOCK:
+        ors = media.load_orient(folder)
+        rois = media.load_rois(folder)
+        old = media.clean_orient(ors.get(key))
+        new = media.turn_orient(old, d.get("action")) if d.get("action") != "same" else old
+        srcs = sources(folder)
+        targets = [key] + [n for n in (d.get("names") or []) if n != key and n in srcs]
+        for n in targets:
+            o0 = media.clean_orient(ors.get(n))
+            if rois.get(n):
+                rois[n] = media.reorient_roi(rois[n], o0, new, media.media_info(srcs[n])["size"])
+            if new:
+                ors[n] = new
+            else:
+                ors.pop(n, None)
+        media.save_orient(folder, ors)
+        media.save_rois(folder, rois)
+    W, H = osize(folder, f)
+    return jsonify(orient=new, words=media.orient_words(new), roi=rois.get(key), size=[W, H], changed=targets)
 
 
 # ============================================================================ processing jobs
@@ -998,20 +1037,29 @@ def _job_update(job, **kw):
         job.update(kw)
 
 
+def orient_of(folder: Path, key: str):
+    return media.clean_orient(media.load_orient(folder).get(key))
+
+
+def osize(folder: Path, f) -> tuple:
+    """Width × height of the file as shown and processed – i.e. after turning it (orientation.json)."""
+    return media.oriented_size(media.media_info(f)["size"], orient_of(folder, K(folder, f)))
+
+
 def picture_changes(s) -> bool:
     """Does any chosen tool change the pictures/frames? (If not, videos can often be copied without any loss.)"""
     t = s["tasks"]
     return bool(t.get("trim") or t.get("crop") or t.get("resize") or t.get("fps") or adjust_of(s))
 
 
-def video_plan(src, s) -> tuple:
+def video_plan(src, s, orient=None) -> tuple:
     """(extension, codec, copy) for one video: copy = the video data goes into the new file unchanged."""
     if only_join(s):
         return media.output_ext("video", src, s, copy=True), (media.media_info(src).get("codec") or "h264"), True
     if s["background"] == "transparent" and s["tasks"].get("crop"):
         return "." + s["transparent_video_format"], "alpha", False
     ext, codec = media.video_target(s.get("video_format", "mp4"), src)
-    copy = not picture_changes(s) and media.can_copy(src, ext, codec)
+    copy = not picture_changes(s) and not orient and media.can_copy(src, ext, codec)
     return ext, codec, copy
 
 
@@ -1047,7 +1095,7 @@ def _run_job(job, s, folder: Path, out_dir: Path):
     try:
         if job["kind"] == "image":
             media.process_image(src, dst, job["roi"], tuple(job["size"]), job["canvas"], s["background"],
-                                s["jpeg_quality"], post=job["post"], adjust=adjust_of(s))
+                                s["jpeg_quality"], post=job["post"], adjust=adjust_of(s), orient=job.get("orient"))
             _job_update(job, status="done", progress=1.0, text="done", finished=time.time(),
                         result=result_info("image", dst),
                         quality=media.quality_verdict("image", False, None, image_ext=dst.suffix.lower(),
@@ -1060,7 +1108,7 @@ def _run_job(job, s, folder: Path, out_dir: Path):
             s["crf"], s["preset"], s["hwaccel"], s["audio"], work_dir=out_dir / "_logs",
             log_path=out_dir / "_logs" / (tag + ".log"), progress=prog, cancel=RUN.cancel, procs=RUN.procs,
             post=job["post"], copy=job.get("copy", False), adjust=adjust_of(s), windows=job.get("windows"),
-            codec=job.get("codec") or "h264")
+            codec=job.get("codec") or "h264", orient=job.get("orient"))
         if ok:
             _job_update(job, status="done", progress=1.0, text=f"done · {mode}", finished=time.time(),
                         result=result_info("video", dst),
@@ -1103,7 +1151,11 @@ def _write_params(folder, out_dir, jobs, s):
         ox = (cw - fw) // 2 - (sw - fw) // 2
         oy = (ch - fh) // 2 - (sh - fh) // 2
         params["files"][j.get("key", j["name"])] = dict(
-            output=j["output"], tasks=s["tasks"], roi=j["roi"], crop_origin_in_px=[x0, y0], crop_size_in_px=[w, h],
+            output=j["output"], tasks=s["tasks"],
+            orientation=dict(j.get("orient") or {"rot": 0, "flip": False},
+                             note="applied first: turned clockwise by rot degrees, then mirrored left-right if flip; "
+                                  "the area (roi) and all pixel numbers below are in the turned picture"),
+            roi=j["roi"], crop_origin_in_px=[x0, y0], crop_size_in_px=[w, h],
             roi_size_out_px=[sw, sh], scale_out_per_in=[sw / w, sh / h],
             roi_offset_out_px=[ox, oy], output_size=[cw, ch],
             fps=j["fps"] if j["kind"] == "video" else None, background=s["background"],
@@ -1144,13 +1196,16 @@ def make_plan(folder: Path, s: dict, names=None) -> dict:
             f"{all_files[n].label}: {', '.join(media.media_info(all_files[n])['problems'])}" for n in bad if n in names)
             + ". Change the groups in the Join step.")
     names = [n for n in (names if names is not None else [n for n in all_files if n not in bad]) if n in all_files]
+    ors = media.load_orient(folder)
+    if copy and any(media.clean_orient(ors.get(n)) for n in names):
+        copy = False                                   # a turned video has to be re-made, it can't be copied
     plan_rois, skipped = {}, []
     for n in names:
         roi = rois.get(n)
         if copy:
             plan_rois[n] = None; continue
         if roi is None and (not tasks["crop"] or s["no_roi"] == "full"):
-            W, H = media.media_info(all_files[n])["size"]
+            W, H = osize(folder, all_files[n])
             roi = media.roi_from_points("full", [], W, H)
         if roi is None:
             skipped.append(n); continue
@@ -1184,6 +1239,7 @@ def predict():
     kind = info["kind"]
     roi = P["plan_rois"][name]
     pl = P["plan"].get(name) or {}
+    o = orient_of(folder, name)
     W, H = info["size"]
     before = dict(kind=kind, w=W, h=H, fps=info.get("fps"), duration=info.get("duration"), codec=info.get("codec"),
                   ext=(src.parts[0].suffix if isinstance(src, media.Joined) else src.suffix).lower().lstrip("."),
@@ -1191,6 +1247,7 @@ def predict():
     cuts = media.load_cuts(folder)
     stems = out_stems(P["all_files"], s)
     outs = outputs_for(src, kind, s, cuts, P["copy"], name, stems[name])
+    OW, OH = media.oriented_size((W, H), o)
     if P["copy"]:
         aw, ah = W, H
     else:
@@ -1200,10 +1257,10 @@ def predict():
     if kind == "video" and t.get("fps") and s.get("fps") and (not fps_out or s["fps"] < fps_out):
         fps_out = s["fps"]
     durs = [sum(b - a for a, b in w) if w else before["duration"] for _, w, _ in outs]
-    x0, y0, cw, ch = media.crop_box(roi) if roi else (0, 0, W, H)
+    x0, y0, cw, ch = media.crop_box(roi) if roi else (0, 0, OW, OH)
     ext = Path(outs[0][0]).suffix.lstrip(".")
     if kind == "video":
-        _, vcodec, vcopy = video_plan(src, s)
+        _, vcodec, vcopy = video_plan(src, s, o)
         codec_out = before["codec"] if vcopy else ("prores" if vcodec == "alpha" and ext == "mov"
                                                    else "vp9" if vcodec == "alpha" else vcodec)
         quality = media.quality_verdict("video", vcopy, vcodec, s["crf"], image_ext="." + ext)
@@ -1214,11 +1271,11 @@ def predict():
                  area_shape=(roi or {}).get("shape", "full"), canvas=bool(pl.get("canvas")), fps=fps_out,
                  durations=durs, results=[o for o, _, _ in outs], ext=ext, codec=codec_out,
                  audio=bool(before["audio"] and s.get("audio")), copy=vcopy, quality=quality,
-                 pictures_changed=picture_changes(s))
+                 pictures_changed=picture_changes(s) or bool(o), orient=o, orient_words=media.orient_words(o))
     # picture: a frame (start of the first kept window, else a third into the video) made like the result
     w0 = outs[0][1][0][0] if outs[0][1] else ((before["duration"] or 0) / 3 if kind == "video" else 0)
     token = uuid.uuid4().hex[:12]
-    _PREVIEWS[token] = dict(folder=str(folder), name=name, t=w0, roi=roi, pl=pl, copy=P["copy"],
+    _PREVIEWS[token] = dict(folder=str(folder), name=name, t=w0, roi=roi, pl=pl, copy=P["copy"], orient=o,
                             adjust=adjust_of(s), background=s["background"])
     while len(_PREVIEWS) > 40:
         _PREVIEWS.pop(next(iter(_PREVIEWS)))
@@ -1241,7 +1298,7 @@ def result_preview():
             src, dst = Path(tmp) / "f.png", Path(tmp) / "r.png"
             im.save(src)
             media.process_image(src, dst, pv["roi"], tuple(pl.get("size")), pl.get("canvas"), pv["background"],
-                                95, post=pl.get("post"), adjust=pv["adjust"])
+                                95, post=pl.get("post"), adjust=pv["adjust"], orient=pv.get("orient"))
             res = Image.open(dst)
             res.load()
         if res.mode in ("RGBA", "LA"):     # transparent outside: show it on a chequerboard
@@ -1293,12 +1350,13 @@ def process():
         kind = media.media_kind(src)
         pl = plan.get(n) or dict(size=(0, 0), post=None, canvas=None)
         outs = outputs_for(src, kind, s, cuts, copy, n, stems[n])
-        vcodec, vcopy = (video_plan(src, s)[1:] if kind == "video" else (None, False))
+        vcodec, vcopy = (video_plan(src, s, orient_of(folder, n))[1:] if kind == "video" else (None, False))
         for output, wins, wlabel in outs:
             job = dict(id=uuid.uuid4().hex[:8], name=n, kind=kind, output=output, roi=roi, size=list(pl["size"]),
                        post=list(pl["post"]) if pl["post"] else None, canvas=list(pl["canvas"]) if pl["canvas"] else None,
                        fps=fps if kind == "video" else None, status="queued", progress=0.0, text="waiting", copy=vcopy,
-                       codec=vcodec, windows=wins, key=n if len(outs) == 1 else f"{n} [{wlabel}]")
+                       codec=vcodec, windows=wins, key=n if len(outs) == 1 else f"{n} [{wlabel}]",
+                       orient=orient_of(folder, n))
             if isinstance(src, media.Joined):
                 job.update(label=src.key[: -len(media.JOIN_SUFFIX)], parts=[dict(name=p["name"], part_start_s=p["start"], duration_s=p["duration"])
                                                    for p in media.media_info(src)["parts"]])

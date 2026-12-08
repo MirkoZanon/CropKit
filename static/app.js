@@ -523,6 +523,15 @@ function renderSubBox() {
 }
 $("#chkSub").onchange = async (e) => { await saveSettings({ subfolders: e.target.checked }); renderFiles(); };
 $$("input[name=subfolder_layout]").forEach((r) => (r.onchange = async () => { await saveSettings({ subfolder_layout: r.value }); renderFiles(); }));
+// pixels · frame rate · duration · format of one file (from /api/files-info, as filmed)
+function fileFacts(f) {
+  const i = (S.finfo || {})[S.folder + "|" + f.name];
+  if (!i) return `<span>…</span>`;
+  const vid = f.kind === "video", C = { h264: "H.264", hevc: "H.265", prores: "ProRes", vp9: "VP9", av1: "AV1", mjpeg: "MJPEG" };
+  return [i.size ? `<b>${i.size[0]} × ${i.size[1]}</b>` : "", vid && i.fps ? `${fmtN(i.fps)} fps` : "",
+    vid && i.duration != null ? fmtDur(i.duration) : "", vid && i.codec ? (C[i.codec] || i.codec) : (vid ? "" : "picture")]
+    .filter(Boolean).map((x) => `<span>${x}</span>`).join("");
+}
 function renderFiles() {
   // step 1: which files
   $("#fileTable").innerHTML = visibleFiles().map(([f, i]) => {
@@ -531,7 +540,8 @@ function renderFiles() {
       <input type="checkbox" ${on ? "checked" : ""} title="Use this file">
       <span>${ficon(f)}</span>
       <span class="fn" title="${esc(f.parts ? f.parts.join(" + ") : f.name)}">${nameHtml(f)}${dirOf(f) && f.output ? `<span class="outn"> → ${esc(f.output)}</span>` : ""}</span>
-      <span class="badges">${f.roi && cropOn() ? `<span class="badge roi">area drawn</span>` : ""}${f.done ? `<span class="badge prev" title="${esc(f.output || "")}">done before · ${esc(f.done_info || "")}</span>` : ""}</span>
+      <span class="badges">${oStr(f.orient) !== "0" ? `<span class="badge turn" title="Turned before anything else is done">🔄 ${orientWords(f.orient)}</span>` : ""}${f.roi && cropOn() ? `<span class="badge roi">area drawn</span>` : ""}${f.done ? `<span class="badge prev" title="${esc(f.output || "")}">done before · ${esc(f.done_info || "")}</span>` : ""}</span>
+      <span class="fi">${fileFacts(f)}</span>
       <span class="fs">${fmtBytes(f.bytes)}</span></div>`;
   }).join("") || '<p class="muted">No files match.</p>';
   $$("#fileTable .frow").forEach((row) => (row.onclick = () => {
@@ -553,7 +563,7 @@ function renderFiles() {
     <li data-i="${i}" class="${i === S.cur ? "active" : ""}">
       <span>${f.roi ? "✅" : "⬜️"}</span><span>${ficon(f)}</span>
       <span class="fname" title="${esc(f.parts ? f.parts.join(" + ") : f.name)}">${esc(f.label || f.name)}</span><span></span>
-      <span class="fsub">${f.roi ? (f.roi.shape === "full" ? "whole picture" : f.roi.shape) : "no area yet"}</span>
+      <span class="fsub">${f.roi ? (f.roi.shape === "full" ? "whole picture" : f.roi.shape) : "no area yet"}${oStr(f.orient) !== "0" ? " · 🔄 " + orientWords(f.orient) : ""}</span>
     </li>`).join("");
   $$("#fileList li").forEach((li) => (li.onclick = () => openFile(+li.dataset.i)));
   const drawn = sel.filter((f) => f.roi).length;
@@ -658,6 +668,7 @@ function goStep(step) {
     requestAnimationFrame(() => { resizeCanvas(); fitView(); });
   }
   if (step === "process") renderReview();
+  if (step === "files") loadHomeInfo();
   if (step === "settings") adjPreview();
   if (step === "join") (S.join ? renderJoin() : loadJoins());
   if (step === "cut") {
@@ -714,6 +725,8 @@ async function renderCut() {
     catch (e) { toast(e.message, true); return; }
   }
   const inf = cutInfo[f.name];
+  if (S.cut.zoomFor !== f.name) { S.cut.zoomFor = f.name; S.cut.Z = { z: 1, x: 0, y: 0 }; }
+  cutLayout(); turnBarShow("#turnCut", f.name);
   $("#cutSlider").max = inf.duration || 0; $("#cutSlider").step = 1 / (inf.fps || 30);
   renderCutWins();
   if (S.cut.prepFor !== f.name) { S.cut.prepFor = f.name; cutSetupPreview(f); }
@@ -742,6 +755,7 @@ async function cutSetupPreview(f) {
       $("#tlStrip").style.backgroundImage = `url("${d.filmstrip}")`;
     }
     S.cut.mode = "video";
+    cutLayout();
     vid.classList.remove("hidden"); $("#cutImg").classList.add("over", "hidden"); $("#cutBusy").classList.add("hidden");
     cutShow(S.cut.t, true);
     return;
@@ -789,7 +803,7 @@ function cutShow(t, exact = false) {
       $("#cutBusy").textContent = "loading the original frame…"; $("#cutBusy").classList.remove("hidden");
       img.onload = () => { if (Math.abs(S.cut.t - t) < 1e-6 && !S.cut.playing) img.classList.remove("hidden"); $("#cutBusy").classList.add("hidden"); };
       img.onerror = () => $("#cutBusy").classList.add("hidden");
-      img.src = "/api/frame?" + qs({ folder: S.folder, name: f.name, t: Math.max(0, t - 0.4 / cutFps()).toFixed(4), w: 0, fast: 0 });
+      img.src = "/api/frame?" + qs({ folder: S.folder, name: f.name, t: Math.max(0, t - 0.4 / cutFps()).toFixed(4), w: 0, fast: 0, o: oStr(f.orient) });
     }, 350);
     return;
   }
@@ -801,7 +815,7 @@ function cutShow(t, exact = false) {
     img.onload = () => { if (!fast) busy.classList.add("hidden"); else busy.textContent = "≈ quick preview (nearest keyframe)"; };
     img.onerror = () => busy.classList.add("hidden");
     img.src = "/api/frame?" + qs({ folder: S.folder, name: f.name, t: Math.max(0, t - 0.4 / cutFps()).toFixed(4),
-                                   w: S.cut.full ? 0 : 960, fast: fast ? 1 : 0 });
+                                   w: S.cut.full ? 0 : 960, fast: fast ? 1 : 0, o: oStr(f.orient) });
   };
   if (exact) load(false);
   else { load(true); cutTimer = setTimeout(() => load(false), 300); }   // quick picture while moving, exact frame when you stop
@@ -1046,6 +1060,7 @@ async function openFile(i) {
   S.frames = new Map(); S.fullRes = false; S.img = null;
   renderFiles();
   $("#fileTitle").textContent = f.name;
+  turnBarShow("#turnDraw", f.name);
   $("#loading").classList.remove("hidden");
   try {
     S.info = await api("/api/info?" + qs({ folder: S.folder, name: f.name }));
@@ -1074,7 +1089,7 @@ async function openFile(i) {
   }
 }
 
-const frameUrl = (name, t, w, fast = true) => "/api/frame?" + qs({ folder: S.folder, name, t, w, fast: fast ? 1 : 0 });
+const frameUrl = (name, t, w, fast = true) => "/api/frame?" + qs({ folder: S.folder, name, t, w, fast: fast ? 1 : 0, o: oStr(orientOf(name)) });
 function loadImage(url) {
   return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("frame could not be read")); im.src = url; });
 }
@@ -1627,7 +1642,7 @@ function adjPreview() {
     if (!f) { $("#adjPrevNote").textContent = "No file to preview."; return; }
     const isCur = S.files[S.cur] === f && S.info && S.info.times;
     const t = isCur ? S.info.times[S.frameIdx] || 0 : (f.kind === "video" ? 1 : 0);
-    const base = { folder: S.folder, name: f.name, t, w: 420 };
+    const base = { folder: S.folder, name: f.name, t, w: 420, o: oStr(f.orient) };
     const key = JSON.stringify(base) + (S.settings.tasks.crop ? JSON.stringify(f.roi || "") : "");
     if (key !== adjBeforeKey) { adjBeforeKey = key; $("#adjBefore").src = "/api/adjust-preview?" + qs({ ...base, side: "before" }); }
     const a = adjVals(), img = $("#adjAfter");
@@ -1776,6 +1791,7 @@ async function loadBA(name) {
   const img = (el, side) => { el.classList.add("loading"); el.onload = el.onerror = () => el.classList.remove("loading");
     el.src = "/api/result-preview?" + qs({ token: d.token, side, w: 640 }); };
   img($("#baBefore"), "before"); img($("#baAfter"), "after");
+  turnBarShow("#turnBA", d.name);
   $("#baBcap").textContent = `original · ${b.w} × ${b.h}` + (vid ? ` · ${fmtN(b.fps)} fps · at ${fmtTime(d.t)}` : "");
   $("#baAcap").textContent = `result · ${a.w} × ${a.h}` + (vid ? ` · ${fmtN(a.fps)} fps` : "");
   const dur = (x) => fmtDur(x), rows = [];
@@ -1791,6 +1807,7 @@ async function loadBA(name) {
     row("⏱ Frame rate", `${fmtN(b.fps)} fps`, `${fmtN(a.fps)} fps – ` + (Math.abs(r - Math.round(r)) < 0.02 ? `every ${ord(Math.round(r))} frame kept` : `about 1 frame in ${r.toFixed(1)} kept`) +
       ", never blended", Math.abs(a.fps - b.fps) > 0.01 ? "Frame rate" : "");
   }
+  if (a.orient) row("🔄 Orientation", "as filmed", `${a.orient_words} – lossless, done first: the area and sizes below belong to the turned picture`, "Turn");
   row("✂️ Picture area", `whole picture`, `${a.area_shape} area, ${a.area[0]} × ${a.area[1]} px of it – outside ${s.background}`,
     t.crop && a.area_shape !== "full" ? "Crop" : "");
   const scaled = a.scaled[0] !== a.area[0] || a.scaled[1] !== a.area[1];
@@ -1895,6 +1912,7 @@ async function loadHomeInfo() {
     if (seq !== finfoSeq) return;
     Object.entries(d).forEach(([n, v]) => (S.finfo[key(n)] = v));
     renderHomeFiles(false);
+    if (S.step === "files") renderFiles();
   }
 }
 function renderHomeFiles(load = true) {
@@ -2178,4 +2196,106 @@ function showJustUpdated() {
   if (!S.sys.ffmpeg) toast("ffmpeg was not found: images work, videos won't. See Help → Troubleshooting.", true, 10000);
   const j = await api("/api/jobs").catch(() => null);
   if (j && j.jobs.length) { renderJobs(j.jobs, j.busy); if (j.busy) startPolling(); }
+})();
+
+
+// ============================================================================ turning (orientation) + zoom
+// A file can be turned in 90° steps and/or mirrored. That is lossless and happens FIRST, before anything else: the area
+// you draw, the size and the result all belong to the turned picture. Turning moves a drawn area with the picture.
+function oStr(o) { return o && (o.rot || o.flip) ? `${o.rot}${o.flip ? "m" : ""}` : "0"; }
+function orientOf(name) { const f = (S.files || []).find((x) => x.name === name); return (f && f.orient) || null; }
+function orientWords(o) {
+  return !o || (!o.rot && !o.flip) ? "as filmed" :
+    [{ 90: "turned 90° right", 180: "upside down", 270: "turned 90° left" }[o.rot], o.flip ? "mirrored" : ""].filter(Boolean).join(", ");
+}
+const TURN_AFTER = {};
+function turnBarSetup(sel, getName, after) {
+  const el = $(sel); if (!el) return;
+  el.innerHTML = `<button data-t="left" title="Turn 90° to the left">⟲</button><button data-t="right" title="Turn 90° to the right">⟳</button>
+    <button data-t="flip" title="Mirror left ↔ right">⇋</button><button data-t="reset" title="Back to how it was filmed">↺</button>
+    <span class="tw"></span><label title="Give all selected files the same turn"><input type="checkbox" class="tall"> all files</label>
+    <span class="info" data-help="turn">i</span>`;
+  TURN_AFTER[sel] = after;
+  el.querySelectorAll("button[data-t]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    const name = getName(); if (!name) return;
+    b.disabled = true;
+    try { await turnFile(name, b.dataset.t, el.querySelector(".tall").checked, after); }
+    catch (err) { toast(err.message, true); }
+    finally { b.disabled = false; }
+  }));
+}
+function turnBarShow(sel, name) {
+  const el = $(sel); if (!el) return;
+  const o = orientOf(name), w = el.querySelector(".tw");
+  if (w) { w.textContent = orientWords(o); w.classList.toggle("on", oStr(o) !== "0"); }
+  const all = el.querySelector(".tall"); if (all) all.parentElement.classList.toggle("hidden", selectedFiles().length < 2);
+}
+async function turnFile(name, action, all, after) {
+  const others = all ? selectedFiles().map((f) => f.name).filter((n) => n !== name) : [];
+  const d = await api("/api/orient", { folder: S.folder, name, action, names: others });
+  d.changed.forEach((n) => { delete cutInfo[n]; });
+  await refreshFiles();                  // new orientation + the moved areas
+  ["#turnCut", "#turnDraw", "#turnBA"].forEach((s) => turnBarShow(s, name));
+  // the Draw step keeps its file open between steps: load it again, turned
+  const cur = S.files[S.cur];
+  if (cur && d.changed.includes(cur.name)) { const i = S.cur; S.cur = -1; S.dirty = false; await openFile(i); }
+  if (after) await after(name, d);
+  if (all && others.length) toast(`${d.changed.length} files are now ${d.words}.`);
+}
+// ---- Draw step: reload the turned picture with its moved area
+turnBarSetup("#turnDraw", () => S.files[S.cur] && S.files[S.cur].name, null);
+// the area has to be saved before turning (the server moves the saved one)
+$("#turnDraw").addEventListener("click", async (e) => {
+  if (e.target.closest("button[data-t]") && S.dirty) await leaveFile();
+}, true);
+// ---- Review: the before → after again
+turnBarSetup("#turnBA", () => $("#baFile").value, async (name) => { await loadBA(name); });
+// ---- Cut step: the browser video is turned on screen (the exact frames already come turned from the original)
+turnBarSetup("#turnCut", () => S.cut.name, async () => { S.cut.prepFor = null; await renderCut(); });
+function cutLayout() {
+  const st = $("#cutStage"), inf = cutInfo[S.cut.name]; if (!st || !inf || !inf.size) return;
+  const o = orientOf(S.cut.name) || { rot: 0, flip: false };
+  const [ow, oh] = inf.size, SW = st.clientWidth, SH = st.clientHeight; if (!SW || !SH) return;
+  const sc = Math.min(SW / ow, SH / oh), dw = ow * sc, dh = oh * sc;
+  const [vw, vh] = o.rot % 180 ? [dh, dw] : [dw, dh];        // the video element before it is turned
+  Object.assign($("#cutVid").style, { width: vw + "px", height: vh + "px", left: (SW - vw) / 2 + "px", top: (SH - vh) / 2 + "px",
+    transform: `scaleX(${o.flip ? -1 : 1}) rotate(${o.rot}deg)` });
+  Object.assign($("#cutImg").style, { width: dw + "px", height: dh + "px", left: (SW - dw) / 2 + "px", top: (SH - dh) / 2 + "px" });
+  cutZoomApply();
+}
+function cutZoomApply() {
+  const Z = S.cut.Z || (S.cut.Z = { z: 1, x: 0, y: 0 }), st = $("#cutStage");
+  if (Z.z <= 1.001) { Z.z = 1; Z.x = 0; Z.y = 0; }
+  else {           // keep the picture covering the stage
+    Z.x = Math.min(0, Math.max(st.clientWidth * (1 - Z.z), Z.x)); Z.y = Math.min(0, Math.max(st.clientHeight * (1 - Z.z), Z.y));
+  }
+  $("#cutZoom").style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.z})`;
+  $("#cutZoomPct").textContent = Z.z === 1 ? "fit" : Math.round(Z.z * 100) + "%";
+  st.classList.toggle("zoomed", Z.z > 1);
+}
+function cutZoomAt(f, cx, cy) {
+  const Z = S.cut.Z || (S.cut.Z = { z: 1, x: 0, y: 0 }), nz = Math.min(16, Math.max(1, Z.z * f));
+  Z.x = cx - ((cx - Z.x) * nz) / Z.z; Z.y = cy - ((cy - Z.y) * nz) / Z.z; Z.z = nz; cutZoomApply();
+}
+(() => {
+  const st = $("#cutStage"); if (!st) return;
+  st.addEventListener("wheel", (e) => {
+    e.preventDefault(); const r = st.getBoundingClientRect();
+    cutZoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  let drag = null;
+  st.addEventListener("pointerdown", (e) => {
+    if (!S.cut.Z || S.cut.Z.z <= 1 || e.target.closest(".turnbar,.zoombar,.cutprep")) return;
+    drag = { x: e.clientX, y: e.clientY, ox: S.cut.Z.x, oy: S.cut.Z.y }; st.setPointerCapture(e.pointerId); st.classList.add("panning");
+  });
+  st.addEventListener("pointermove", (e) => { if (!drag) return; S.cut.Z.x = drag.ox + e.clientX - drag.x; S.cut.Z.y = drag.oy + e.clientY - drag.y; cutZoomApply(); });
+  const up = () => { drag = null; st.classList.remove("panning"); };
+  st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
+  st.addEventListener("dblclick", (e) => { if (e.target.closest(".turnbar,.zoombar")) return; S.cut.Z = { z: 1, x: 0, y: 0 }; cutZoomApply(); });
+  st.querySelectorAll(".zoombar button").forEach((b) => (b.onclick = () => {
+    const c = [st.clientWidth / 2, st.clientHeight / 2];
+    if (b.dataset.z === "fit") { S.cut.Z = { z: 1, x: 0, y: 0 }; cutZoomApply(); } else cutZoomAt(b.dataset.z === "+" ? 1.5 : 1 / 1.5, ...c);
+  }));
+  if (window.ResizeObserver) new ResizeObserver(() => { if (S.step === "cut") cutLayout(); }).observe(st);
 })();

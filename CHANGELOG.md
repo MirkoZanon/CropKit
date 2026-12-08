@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.18.0 – turn, mirror and zoom wherever you see the picture
+- **Turn a file** (⟲ ⟳ 90°, ⇋ mirror, ↺ back to as filmed) with the buttons on the picture in every step that shows it:
+  Cut in time, Draw areas and Review. **all files** gives every selected file the same turn. For cameras mounted
+  sideways or upside down, or mirrored views.
+- **Turning is done first** and saved with the file (`orientation.json` next to your files): what you see is what you
+  work on – the area you draw, sizes, before → after and the result all belong to the turned picture, and the result
+  is saved turned. Turning **after** drawing an area moves the area with the picture, so it stays on the same spot of
+  the scene (checked for all 8 turn/mirror combinations).
+- Lossless: 90° steps and mirroring only move whole pixels (ffmpeg transpose/hflip/vflip; same result for videos and
+  images). A turned video is always re-made, never the plain copy. Review shows a 🔄 Orientation line;
+  processing_params.json records the turn.
+- **Zoom in Cut in time**: + / − / fit, mouse wheel, drag to move, double-click to fit – also while playing.
+- **Files step** shows each file's pixels, frame rate, duration and video format again (and 🔄 if it is turned).
+
 ## 1.17.0 – convert between formats, with an honest quality report
 - **Videos saved as** (in Convert & adjust, or Settings → Save): MP4 · H.264, MP4 · H.265, MOV · H.264,
   MOV · ProRes 422 HQ, MKV · H.264, MKV · FFV1 (lossless), WebM · VP9, AVI · Motion JPEG, or the same type as the

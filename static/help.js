@@ -93,6 +93,15 @@ window.INFO = {
   draw: `<p>Draw the part of the picture you want to <b>keep</b>. Everything outside it becomes the background colour (or transparent).</p>
     <p><b>Click</b> to place points · <b>drag a point</b> to move it · <b>drag the picture</b> to move around ·
     <b>scroll / pinch</b> to zoom.</p><p>Then press <b>Save &amp; next</b> (or <kbd>Enter</kbd>).</p>`,
+  turn: `<p><b>Turning a picture</b> – for a camera mounted sideways or upside down, or a mirrored view.
+    ⟲ ⟳ turn by 90°, ⇋ mirrors left ↔ right, ↺ goes back to how it was filmed. The buttons are on the picture in every step
+    where you see it (Cut in time, Crop, Review); <b>all files</b> gives every selected file the same turn.</p>
+    <p><b>It is done first.</b> The file is turned before anything else, so what you see is what you work on: the area you
+    draw, the size and the result all belong to the turned picture, and the result is saved turned.
+    If you turn after drawing an area, the area turns with the picture and stays on the same spot of the scene.</p>
+    <p><b>No pixel is lost or blended</b>: turning by 90° or mirroring only moves whole pixels. (Tilts by other angles,
+    e.g. straightening a 3° slant, are not offered – they would have to blend pixels.) A turned video is always made
+    again, so it can't be the lossless copy that pure converting allows. processing_params.json records the turn.</p>`,
   shapes: `<p><b>◯ Circle</b> – click 3 or more points on the edge (more points = more precise).</p>
     <p><b>▭ Rectangle / □ Square</b> – click 2 opposite corners. Click again to move the nearest corner.</p>
     <p><b>⬠ Polygon</b> – click the corners in order around the area; it closes by itself.</p>

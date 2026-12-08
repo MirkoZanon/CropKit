@@ -164,7 +164,9 @@
               stay whole.</div></div>
         </div>
         <div class="touchline" id="cutTouch"></div>
-        <div class="cutstage"><video id="cutVid" playsinline preload="auto" class="hidden"></video><img id="cutImg" alt="">
+        <div class="cutstage" id="cutStage"><div class="cutzoom" id="cutZoom"><video id="cutVid" playsinline preload="auto" class="hidden"></video><img id="cutImg" alt=""></div>
+          <div class="turnbar" id="turnCut"></div>
+          <div class="zoombar"><button data-z="-" title="Zoom out (or mouse wheel)">−</button><span id="cutZoomPct">fit</span><button data-z="+" title="Zoom in (or mouse wheel) – drag to move around">+</button><button data-z="fit" title="Show the whole picture">⤢</button></div>
           <div class="cutbusy hidden" id="cutBusy">…</div>
           <div class="cutprep hidden" id="cutPrep"><b>Preparing a fast preview…</b><div class="pbar"><i id="cutPrepBar"></i></div>
             <span id="cutPrepTxt">Meanwhile you can already work – pictures just come a bit slower.</span></div></div>
@@ -286,6 +288,7 @@
       <canvas id="canvas"></canvas>
       <div class="empty" id="emptyMsg"><p>Pick a file on the left.</p></div>
       <div class="hud" id="hud"></div>
+      <div class="turnbar" id="turnDraw"></div>
       <div class="stagebtns"><button id="btnFit" title="Show the whole picture (F)">⤢ Fit</button></div>
       <div class="loading hidden" id="loading">loading…</div>
     </div>
@@ -512,7 +515,7 @@
         <p class="muted small">Check what will happen, then press Process.</p></div></div>
       <div class="ba" id="baBox">
         <div class="bahead"><b>Before → after</b> <span class="muted small">one of your files, made exactly as it will be</span>
-          <div class="spacer"></div><select id="baFile" title="Show another file"></select></div>
+          <div class="spacer"></div><div class="turnbar inline" id="turnBA"></div><select id="baFile" title="Show another file"></select></div>
         <div class="baimgs">
           <figure><div class="baimg"><img id="baBefore" alt=""></div><figcaption id="baBcap">original</figcaption></figure>
           <div class="baarrow">→</div>
