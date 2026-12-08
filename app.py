@@ -23,7 +23,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_file, send_from_directory
 from PIL import Image
 
 import media
@@ -417,6 +417,12 @@ def autostart():
 @app.post("/api/quit")
 def quit_app():
     cancel_all()
+    PROXIES.cancel.set()                 # preview copies being made: stop (a half-made one is thrown away)
+    for pr in list(PROXIES.procs):
+        try:
+            pr.kill()
+        except Exception:  # noqa: BLE001
+            pass
     threading.Timer(0.3, lambda: os._exit(0)).start()
     return jsonify(ok=True)
 
@@ -590,6 +596,158 @@ def adjust_preview():
     buf = io.BytesIO()
     out.save(buf, "JPEG", quality=90)
     return Response(buf.getvalue(), mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+# ============================================================================ fast preview copies
+PROXY_DIR = DATA_DIR / "previews"
+PROXY_MAX_BYTES = 4 * 1024 ** 3          # keep at most ~4 GB of preview copies (oldest used go first)
+
+
+class Proxies:
+    """Makes preview copies one at a time in the background; the video you look at goes first."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.queue: list = []            # [(key, src)]
+        self.state: dict = {}            # key -> {"state": making|ready|failed|queued, "progress", "error"}
+        self.cancel = threading.Event()
+        self.procs: set = set()
+        self.thread = None
+
+    def path(self, key):
+        return PROXY_DIR / f"{key}.mp4"
+
+    def status(self, src, first=False) -> dict:
+        key = media.proxy_key(src)
+        if self.path(key).exists():
+            try:
+                os.utime(self.path(key))           # recently used: kept when cleaning up
+            except OSError:
+                pass
+            return dict(state="ready", key=key, progress=1.0)
+        with self.lock:
+            st = self.state.get(key)
+            if st and st["state"] == "failed":
+                return dict(st, key=key)
+            if not st:
+                self.state[key] = st = dict(state="queued", progress=0.0)
+                self.queue.append((key, src))
+            if first:                      # the one on screen goes first
+                self.queue.sort(key=lambda q: q[0] != key)
+            if not self.thread or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self._work, daemon=True)
+                self.thread.start()
+            return dict(st, key=key, waiting=[k for k, _ in self.queue].index(key) if key in [k for k, _ in self.queue] else 0)
+
+    def _work(self):
+        while True:
+            with self.lock:
+                if not self.queue:
+                    return
+                key, src = self.queue.pop(0)
+                st = self.state[key]
+                st["state"] = "making"
+            def prog(f, st=st):
+                st["progress"] = round(f, 3)
+            try:
+                ok, err = media.make_proxy(src, self.path(key), progress=prog, cancel=self.cancel, procs=self.procs)
+            except Exception as exc:  # noqa: BLE001
+                ok, err = False, str(exc)
+            with self.lock:
+                if ok:
+                    st.update(state="ready", progress=1.0)
+                    self.state.pop(key, None)
+                else:
+                    st.update(state="failed", error=err[-300:])
+            self._cleanup()
+
+    def _cleanup(self):
+        try:
+            files = sorted(PROXY_DIR.glob("*.mp4"), key=lambda f: f.stat().st_mtime, reverse=True)
+            total = 0
+            for f in files:
+                total += f.stat().st_size
+                if total > PROXY_MAX_BYTES:
+                    f.unlink(missing_ok=True)
+                    (f.with_suffix(".jpg")).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+PROXIES = Proxies()
+
+
+@app.get("/api/preview-video")
+def preview_video():
+    """How the page can show this video quickly. ?folder&name ->
+    {mode: "direct"|"proxy"|"making"|"frames", url, progress, waiting, filmstrip}"""
+    folder = _folder(request.args.get("folder"))
+    f = _file(folder, request.args.get("name"))
+    if media.media_kind(f) != "video":
+        return jsonify(mode="frames")
+    info = media.media_info(f)
+    if media.browser_playable(f):
+        tok = _media_token(f, "direct")
+        return jsonify(mode="direct", url=f"/api/media/{tok}", filmstrip=f"/api/filmstrip/{tok}",
+                       duration=info.get("duration"), fps=info.get("fps"))
+    st = PROXIES.status(f, first=True)
+    if st["state"] == "ready":
+        tok = _media_token(PROXIES.path(st["key"]), "proxy", duration=info.get("duration"))
+        return jsonify(mode="proxy", url=f"/api/media/{tok}", filmstrip=f"/api/filmstrip/{tok}",
+                       duration=info.get("duration"), fps=info.get("fps"))
+    return jsonify(mode="making" if st["state"] in ("making", "queued") else "frames", progress=st.get("progress", 0),
+                   waiting=st.get("waiting", 0), error=st.get("error"), state=st["state"])
+
+
+@app.post("/api/preview-video/prepare")
+def preview_prepare():
+    """Body: {folder, names} – queue preview copies for these videos (in this order) so they are ready in time."""
+    d = request.get_json(force=True) or {}
+    folder = _folder(d.get("folder"))
+    n = 0
+    for name in d.get("names") or []:
+        try:
+            f = _file(folder, name)
+            if media.media_kind(f) == "video" and not media.browser_playable(f):
+                PROXIES.status(f); n += 1
+        except Exception:  # noqa: BLE001
+            pass
+    return jsonify(queued=n)
+
+
+_MEDIA: dict = {}
+
+
+def _media_token(path, kind, duration=None) -> str:
+    """Short-lived name for a file the page may load (so no file paths travel in URLs)."""
+    p = path if isinstance(path, media.Joined) else Path(path)
+    tok = media.proxy_key(p) + ("d" if kind == "direct" else "p")
+    _MEDIA[tok] = dict(path=str(p) if not isinstance(p, media.Joined) else None, src=p, duration=duration)
+    return tok
+
+
+@app.get("/api/media/<tok>")
+def media_file(tok):
+    """The video itself, with range requests (the browser seeks inside it)."""
+    m = _MEDIA.get(tok)
+    if not m or not m["path"]:
+        return jsonify(error="unknown"), 404
+    return send_file(m["path"], mimetype="video/mp4", conditional=True, max_age=0)
+
+
+@app.get("/api/filmstrip/<tok>")
+def filmstrip(tok):
+    """Small pictures along the whole video for the time bar (made once, from the preview copy)."""
+    m = _MEDIA.get(tok)
+    if not m or not m["path"]:
+        return jsonify(error="unknown"), 404
+    PROXY_DIR.mkdir(parents=True, exist_ok=True)
+    out = PROXY_DIR / f"{tok}.jpg"
+    if not out.exists():
+        dur = m.get("duration") or media.media_info(m["path"]).get("duration")
+        if not media.make_filmstrip(Path(m["path"]), out, dur or 0):
+            return jsonify(error="no filmstrip"), 404
+    return send_file(out, mimetype="image/jpeg", max_age=3600)
 
 
 # ============================================================================ routes: cut in time

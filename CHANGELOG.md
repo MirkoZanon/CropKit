@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.14.0 – fast with big videos
+- **Cut in time is instant, also for long 4K/HEVC files**: the first time you open a big video, CropKit makes a small
+  preview copy in the background (360 px, every frame with its original time, sound). Then you can **play it** (¼× to
+  16×, with sound), drag, click the time bar and step frame by frame without waiting (seeking ~0.02 s instead of
+  ~0.4 s+ per picture). Small H.264 videos play directly. While the copy is being made, a bar shows the progress and you
+  can already work with single pictures. All selected videos are prepared one after the other, the one on screen first.
+- The **results are always made from the original** – full resolution, every frame. **🔍 Original** shows the current
+  frame from the original file. Checked: the frame shown is exactly the frame marked, also after playing.
+- **Pictures along the time bar** (48 thumbnails) to find moments quickly.
+- **Around this moment**: keep X s/min before and Y s/min after the current frame, one click (or the A key) –
+  e.g. 0 before + 5 min after = “start here, keep 5 min”.
+- Space = play / pause. Preview copies are kept in .cropkit/previews (at most ~4 GB, oldest removed first).
+
 ## 1.13.0 – clearer: what changes, and what doesn't
 - **“What will change in your files”** on Home and in Settings: six boxes – Duration, Frame rate, Picture area, Size in
   pixels, Brightness & colours, File type – blue with the tool that changes it, grey when it stays as the original.

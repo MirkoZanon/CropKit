@@ -640,7 +640,11 @@ function goStep(step) {
   if (step === "process") renderReview();
   if (step === "settings") adjPreview();
   if (step === "join") (S.join ? renderJoin() : loadJoins());
-  if (step === "cut") renderCut();
+  if (step === "cut") {
+    const names = cutVideos().map((f) => f.name), key = S.folder + "|" + names.join("|");
+    if (S.cut.prepared !== key) { S.cut.prepared = key; api("/api/preview-video/prepare", { folder: S.folder, names }).catch(() => {}); }
+    renderCut();
+  } else pauseCut();
   if (step === "done") renderDone();
   updateNav();
 }
@@ -678,7 +682,7 @@ async function renderCut() {
       <span class="fname" title="${esc(f.name)}">${esc(f.label || f.name)}</span>
       <span class="small muted">${(f.cuts || []).length ? f.cuts.length + "×" : "whole"}</span></li>`).join("") ||
     '<li class="muted small">No videos selected.</li>';
-  $$("#cutList li[data-n]").forEach((li) => (li.onclick = () => { S.cut = { name: li.dataset.n, t: 0, pend: null, full: S.cut.full }; renderCut(); }));
+  $$("#cutList li[data-n]").forEach((li) => (li.onclick = () => { pauseCut(); S.cut = { name: li.dataset.n, t: 0, pend: null, full: S.cut.full, muted: S.cut.muted }; renderCut(); }));
   const n = vids.filter((f) => (f.cuts || []).length).length;
   $("#cutSummary").textContent = `${n} of ${vids.length} cut`;
   $(`input[name=trim_mode][value=${S.settings.trim_mode || "separate"}]`).checked = true;
@@ -691,18 +695,56 @@ async function renderCut() {
   }
   const inf = cutInfo[f.name];
   $("#cutSlider").max = inf.duration || 0; $("#cutSlider").step = 1 / (inf.fps || 30);
-  renderCutWins(); cutShow(S.cut.t, true);
+  renderCutWins();
+  if (S.cut.prepFor !== f.name) { S.cut.prepFor = f.name; cutSetupPreview(f); }
+  else cutShow(S.cut.t, true);
 }
 function cutFps() { const i = cutInfo[S.cut.name]; return (i && i.fps) || 30; }
 function cutDur() { const i = cutInfo[S.cut.name]; return (i && i.duration) || 0; }
 const snap = (t) => Math.min(Math.max(0, Math.round(t * cutFps()) / cutFps()), cutDur());
-let cutTimer;
-function cutShow(t, exact = false) {
-  const f = cutFile(); if (!f) return;
-  S.cut.t = t = snap(t);
+
+// ---- fast preview: the browser plays a small copy (or the file itself when it is small H.264); exact pictures and
+// the results always come from the original
+let prepTimer = null;
+async function cutSetupPreview(f) {
+  clearTimeout(prepTimer);
+  const vid = $("#cutVid");
+  let d;
+  try { d = await api("/api/preview-video?" + qs({ folder: S.folder, name: f.name })); } catch (e) { d = { mode: "frames" }; }
+  if (S.cut.name !== f.name) return;
+  if (d.mode === "direct" || d.mode === "proxy") {
+    $("#cutPrep").classList.add("hidden");
+    if (S.cut.src !== d.url) {
+      S.cut.src = d.url;
+      vid.muted = !!S.cut.muted; vid.volume = 0.7;
+      await new Promise((res) => { vid.onloadeddata = res; vid.onerror = res; setTimeout(res, 6000); vid.src = d.url; });
+      vid.playbackRate = +$("#cutSpeed").value;
+      $("#tlStrip").style.backgroundImage = `url("${d.filmstrip}")`;
+    }
+    S.cut.mode = "video";
+    vid.classList.remove("hidden"); $("#cutImg").classList.add("over", "hidden"); $("#cutBusy").classList.add("hidden");
+    cutShow(S.cut.t, true);
+    return;
+  }
+  // no fast preview (yet): single pictures from the original
+  S.cut.mode = "frames"; S.cut.src = null;
+  vid.pause(); vid.removeAttribute("src"); vid.load(); vid.classList.add("hidden");
+  $("#tlStrip").style.backgroundImage = "";
+  $("#cutImg").classList.remove("over", "hidden");
+  if (d.mode === "making") {
+    $("#cutPrep").classList.remove("hidden");
+    $("#cutPrepBar").style.width = Math.round((d.progress || 0) * 100) + "%";
+    $("#cutPrepTxt").textContent = (d.state === "queued" && d.waiting ? `waiting for ${d.waiting} other video${d.waiting === 1 ? "" : "s"} · ` :
+      `${Math.round((d.progress || 0) * 100)}% · `) + "meanwhile you can already work – pictures just come a bit slower.";
+    prepTimer = setTimeout(() => { if (S.step === "cut" && S.cut.name === f.name) cutSetupPreview(f); }, 1500);
+  } else $("#cutPrep").classList.add("hidden");
+  cutShow(S.cut.t, true);
+}
+// time, slider, frame number, playhead and the "around" preview – no picture
+function cutUI(t) {
+  S.cut.t = t = Math.min(snap(t), Math.max(0, snap(cutDur() - 1 / cutFps())));   // the cursor stays on a real frame
   $("#cutSlider").value = t;
-  const fr = Math.round(t * cutFps());
-  $("#cutTime").textContent = `${fmtT(t)} / ${fmtT(cutDur())} · frame ${fr}`;
+  $("#cutTime").textContent = `${fmtT(t)} / ${fmtT(cutDur())} · frame ${Math.round(t * cutFps())}`;
   const pc = (x) => (cutDur() ? (100 * x) / cutDur() : 0) + "%";
   $("#tlHead").style.left = pc(t);
   const pend = S.cut.pend;
@@ -710,8 +752,29 @@ function cutShow(t, exact = false) {
   if (pend != null) { const a = Math.min(pend, t), b = Math.max(pend, t); $("#tlPend").style.left = pc(a); $("#tlPend").style.width = `calc(${pc(b)} - ${pc(a)})`; }
   $("#cutEnd").disabled = pend == null || Math.abs(t - pend) < 1 / cutFps();
   $("#cutStart").textContent = pend == null ? "⟦ Start here" : "⟦ Start here (again)";
+  arPreview();
+  return t;
+}
+let cutTimer;
+function cutShow(t, exact = false) {
+  const f = cutFile(); if (!f) return;
+  t = cutUI(t);
+  const img = $("#cutImg");
+  clearTimeout(cutTimer);
+  if (S.cut.mode === "video") {
+    const vid = $("#cutVid"), want = t + 0.25 / cutFps();       // inside frame k's display time -> frame k is shown
+    if (Math.abs(vid.currentTime - want) > 0.2 / cutFps()) vid.currentTime = want;
+    img.classList.add("hidden");
+    if (S.cut.full && !S.cut.playing) cutTimer = setTimeout(() => {      // exact original frame at full resolution
+      $("#cutBusy").textContent = "loading the original frame…"; $("#cutBusy").classList.remove("hidden");
+      img.onload = () => { if (Math.abs(S.cut.t - t) < 1e-6 && !S.cut.playing) img.classList.remove("hidden"); $("#cutBusy").classList.add("hidden"); };
+      img.onerror = () => $("#cutBusy").classList.add("hidden");
+      img.src = "/api/frame?" + qs({ folder: S.folder, name: f.name, t: Math.max(0, t - 0.4 / cutFps()).toFixed(4), w: 0, fast: 0 });
+    }, 350);
+    return;
+  }
   // the picture asked for is the frame AT time t: ask a bit before it (frame times like 3.96667 s don't round evenly)
-  const img = $("#cutImg"), load = (fast) => {
+  const load = (fast) => {
     const busy = $("#cutBusy");
     busy.textContent = fast ? "≈ quick preview – exact frame coming…" : "loading the exact frame…";
     busy.classList.remove("hidden");
@@ -720,10 +783,53 @@ function cutShow(t, exact = false) {
     img.src = "/api/frame?" + qs({ folder: S.folder, name: f.name, t: Math.max(0, t - 0.4 / cutFps()).toFixed(4),
                                    w: S.cut.full ? 0 : 960, fast: fast ? 1 : 0 });
   };
-  clearTimeout(cutTimer);
   if (exact) load(false);
   else { load(true); cutTimer = setTimeout(() => load(false), 300); }   // quick picture while moving, exact frame when you stop
 }
+// ---- playing
+function cutPlay() {
+  if (S.cut.mode !== "video") return toast("Playing needs the fast preview – it is being prepared (see the bar on the picture).");
+  const v = $("#cutVid");
+  if (v.paused) { if (S.cut.t >= cutDur() - 1 / cutFps()) v.currentTime = 0; v.play(); } else v.pause();
+}
+(() => {
+  const v = $("#cutVid");
+  const frame = (now, meta) => {
+    if (!S.cut.playing) return;
+    cutUI(meta ? meta.mediaTime : v.currentTime);
+    v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(() => frame(0, null));
+  };
+  v.addEventListener("play", () => { S.cut.playing = true; $("#cutPlay").textContent = "⏸"; $("#cutImg").classList.add("hidden"); frame(0, null); });
+  const stop = () => { if (!S.cut.playing) return; S.cut.playing = false; $("#cutPlay").textContent = "▶"; cutShow(v.currentTime - 0.25 / cutFps(), true); };
+  v.addEventListener("pause", stop); v.addEventListener("ended", stop);
+})();
+$("#cutPlay").onclick = cutPlay;
+$("#cutSpeed").onchange = (e) => { $("#cutVid").playbackRate = +e.target.value; };
+$("#cutMute").onclick = () => { S.cut.muted = !S.cut.muted; $("#cutVid").muted = S.cut.muted; $("#cutMute").textContent = S.cut.muted ? "🔇" : "🔊"; };
+const pauseCut = () => { const v = $("#cutVid"); if (!v.paused) v.pause(); };
+// ---- a window around this moment
+const AR_KEY = "cropkit.around";
+try { const a = JSON.parse(localStorage.getItem(AR_KEY) || "null"); if (a) { $("#arBefore").value = a[0]; $("#arBeforeU").value = a[1]; $("#arAfter").value = a[2]; $("#arAfterU").value = a[3]; } } catch (e) { /* first time */ }
+function arWin() {
+  const t = S.cut.t, bf = Math.max(0, +$("#arBefore").value || 0) * +$("#arBeforeU").value,
+    af = Math.max(0, +$("#arAfter").value || 0) * +$("#arAfterU").value;
+  return { a: snap(Math.max(0, t - bf)), b: snap(Math.min(cutDur(), t + af)), clipped: t - bf < 0 || t + af > cutDur() };
+}
+function arPreview() {
+  const w = arWin(), ok = w.b - w.a >= 1 / cutFps();
+  $("#arPrev").textContent = ok ? `→ ${fmtT(w.a)} – ${fmtT(w.b)} (${fmtT(w.b - w.a)} long${w.clipped ? ", shortened at the video's start/end" : ""})`
+    : "set a time before and/or after";
+  $("#arAdd").disabled = !ok || !cutFile();
+}
+["arBefore", "arBeforeU", "arAfter", "arAfterU"].forEach((id) => $("#" + id).addEventListener("input", () => {
+  arPreview();
+  try { localStorage.setItem(AR_KEY, JSON.stringify([$("#arBefore").value, $("#arBeforeU").value, $("#arAfter").value, $("#arAfterU").value])); } catch (e) { /* ignore */ }
+}));
+$("#arAdd").onclick = () => {
+  const f = cutFile(), w = arWin(); if (!f || w.b - w.a < 1 / cutFps()) return;
+  pauseCut(); saveCuts([...((f && f.cuts) || []), [w.a, w.b]]);
+  toast(`Window ${fmtT(w.a)} – ${fmtT(w.b)} added.`);
+};
 function renderCutWins() {
   const f = cutFile(), wins = (f && f.cuts) || [], d = cutDur();
   $("#tlWins").innerHTML = wins.map(([a, b]) => `<div class="w" style="left:${(100 * a) / d}%;width:${(100 * (b - a)) / d}%" title="${fmtT(a)} → ${fmtT(b)}"></div>`).join("");
@@ -752,12 +858,13 @@ async function saveCuts(wins, name = S.cut.name) {
 $("#cutSlider").addEventListener("input", (e) => cutShow(+e.target.value));
 $("#timeline").addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(); cutShow(((e.clientX - r.left) / r.width) * cutDur()); });
 $("#cutFull").onclick = () => { S.cut.full = !S.cut.full; $("#cutFull").classList.toggle("on", S.cut.full); cutShow(S.cut.t, true); };
-$("#cutM1s").onclick = () => cutShow(S.cut.t - 1);
-$("#cutP1s").onclick = () => cutShow(S.cut.t + 1);
-$("#cutM1f").onclick = () => cutShow(S.cut.t - 1 / cutFps(), true);
-$("#cutP1f").onclick = () => cutShow(S.cut.t + 1 / cutFps(), true);
-$("#cutStart").onclick = () => { S.cut.pend = S.cut.t; cutShow(S.cut.t, true); toast("Start set – now find the end and press End here ⟧"); };
+$("#cutM1s").onclick = () => { pauseCut(); cutShow(S.cut.t - 1); };
+$("#cutP1s").onclick = () => { pauseCut(); cutShow(S.cut.t + 1); };
+$("#cutM1f").onclick = () => { pauseCut(); cutShow(S.cut.t - 1 / cutFps(), true); };
+$("#cutP1f").onclick = () => { pauseCut(); cutShow(S.cut.t + 1 / cutFps(), true); };
+$("#cutStart").onclick = () => { pauseCut(); S.cut.pend = S.cut.t; cutShow(S.cut.t, true); toast("Start set – now find the end and press End here ⟧"); };
 $("#cutEnd").onclick = () => {
+  pauseCut();
   const f = cutFile(), a = Math.min(S.cut.pend, S.cut.t), b = Math.max(S.cut.pend, S.cut.t);
   S.cut.pend = null; saveCuts([...((f && f.cuts) || []), [a, b]]);
 };
@@ -778,8 +885,10 @@ $$("input[name=trim_mode]").forEach((r) => (r.onchange = () => saveSettings({ tr
 document.addEventListener("keydown", (e) => {
   if (S.step !== "cut" || e.target.closest("input,textarea,select") || $("#home") && !$("#home").classList.contains("hidden")) return;
   const fr = 1 / cutFps();
-  if (e.key === "ArrowLeft") { cutShow(S.cut.t - (e.shiftKey ? 1 : fr), !e.shiftKey); e.preventDefault(); }
-  else if (e.key === "ArrowRight") { cutShow(S.cut.t + (e.shiftKey ? 1 : fr), !e.shiftKey); e.preventDefault(); }
+  if (e.key === "ArrowLeft") { pauseCut(); cutShow(S.cut.t - (e.shiftKey ? 1 : fr), !e.shiftKey); e.preventDefault(); }
+  else if (e.key === "ArrowRight") { pauseCut(); cutShow(S.cut.t + (e.shiftKey ? 1 : fr), !e.shiftKey); e.preventDefault(); }
+  else if (e.key === " ") { cutPlay(); e.preventDefault(); }
+  else if (e.key === "a" || e.key === "A") { if (!$("#arAdd").disabled) $("#arAdd").click(); }
   else if (e.key === "[") $("#cutStart").click();
   else if (e.key === "]" && !$("#cutEnd").disabled) $("#cutEnd").click();
 });

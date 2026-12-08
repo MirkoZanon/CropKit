@@ -466,3 +466,32 @@ body.joinonly .notjoin { display: none; }
 .batab tr.same td.after::before { content: "= "; }
 .batab tr.chg td.after { color: #0b2a66; font-weight: 600; }
 .batab tr.chg { background: #f5f8ff; }
+
+/* cut: fast preview */
+.cutstage video { max-width: 100%; max-height: 100%; position: absolute; inset: 0; margin: auto; display: block; }
+.cutstage img.over { z-index: 2; }
+.cutprep { position: absolute; left: 12px; bottom: 12px; right: 12px; background: rgba(13,17,23,.82); color: #e6ebf3; border-radius: 10px; padding: 8px 12px; font-size: 12.5px; z-index: 3; }
+.cutprep .pbar { height: 5px; background: rgba(255,255,255,.18); border-radius: 3px; margin: 5px 0; overflow: hidden; }
+.cutprep .pbar i { display: block; height: 100%; width: 0; background: #6ea0ff; transition: width .5s; }
+.timeline { height: 44px; border-radius: 8px; }
+.tlstrip { position: absolute; inset: 0; background-repeat: no-repeat; background-size: 100% 100%; opacity: .9; }
+.tlwins .w { opacity: .55; border: 2px solid var(--accent); box-sizing: border-box; background: rgba(47,111,222,.35); }
+.tlhead { width: 3px; background: #ff4d4f; box-shadow: 0 0 0 1px rgba(255,255,255,.7); z-index: 2; }
+.tlpend { z-index: 1; }
+.playbtn { min-width: 44px; font-size: 15px; }
+#cutSpeed { width: auto; padding: 4px 6px; }
+.around { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; background: #f6f8fb; border-radius: 10px; padding: 6px 10px; }
+.around input { width: 64px; }
+.around select { width: auto; padding: 4px 6px; }
+.around .lbl { font-weight: 600; margin: 0; }
+
+.cutstage { min-height: 250px; }
+.around { gap: 5px; padding: 6px 8px; }
+.around input { width: 54px; padding: 4px 6px; }
+.around .or { color: var(--muted); margin: 0 4px; }
+.cutctl { gap: 5px; }
+.cutctl .cuttime { min-width: 190px; }
+.cutcard > * { flex-shrink: 0; }
+.cutcard > .cutstage { flex: 1 1 0; min-height: 190px; flex-shrink: 1; }
+.cutcard .stephint { margin-bottom: 0; }
+.tlhead { width: 3px; background: #ff3b3b; box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px rgba(0,0,0,.65); }

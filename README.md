@@ -9,7 +9,8 @@ smaller files to share, or clean clips and pictures for a **presentation**.
 It runs **on your own computer** (Mac, Windows or Linux). The browser is only its window: nothing is uploaded anywhere.
 
 - A **Home screen** where you pick what to do (Join / Cut in time / Crop / Resize / Frame rate / Convert & adjust) or a ready-made recipe.
-- **Cut in time**: keep only the time windows you mark (frame-exact) – each as its own video or all in one.
+- **Cut in time**: play and scrub even long 4K videos instantly (small preview copy), mark windows or keep X s before /
+  Y s after a moment – frame-exact from the original; each window its own video or all in one.
 - **Subfolders**: include the videos of all subfolders (one per day / animal…) and save all results in one folder
   (`day1/G12.MP4 → day1_G12.mp4`) or in the same subfolders.
 - **Convert & adjust**: MOV, AVI, MKV, HEVC… → MP4 (H.264); brightness, contrast, midtones (gamma), colour, black & white,

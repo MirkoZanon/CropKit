@@ -18,9 +18,17 @@ window.INFO = {
     several trials. In its own step you scrub through each video and mark <b>⟦ Start</b> and <b>End ⟧</b> of one or more
     time windows.</p><p>Each window becomes its own video, or all the windows of a video are put together in one. Cutting is
     done in the same single pass as the other tools, exactly at the frames you chose.</p>`,
-  trim: `<p><b>How to mark a window</b>: move the slider (or click the time bar) to the first frame you want, press
+  trim: `<p><b>Fast preview</b>: the first time you open a big video here (4K, HEVC…), CropKit makes a small copy of it
+    in the background – 360 px high, every frame, with sound – so you can play it (¼× to 16×), drag and step frame by frame
+    without waiting. A bar on the picture shows the progress; meanwhile you can already work with single pictures. The
+    copies are kept in your user folder (.cropkit/previews, at most ~4 GB, oldest removed first). <b>Your results are always
+    made from the original file</b> – full resolution, every frame. <b>🔍 Original</b> shows the current frame from the
+    original file.</p>
+    <p><b>Around this moment</b>: stop at an event and keep e.g. 10 s before and 2 min after it – one click (or the A key).
+    0 before = “start here and keep …”, 0 after = “keep … up to here”.</p>
+    <p><b>How to mark a window</b>: move the slider (or click the time bar) to the first frame you want, press
     <b>⟦ Start here</b> (or the <kbd>[</kbd> key), go to the end, press <b>End here ⟧</b> (<kbd>]</kbd>). ← → move one
-    frame, Shift+← → one second. The picture is a quick preview while you move and the exact frame when you stop.</p>
+    frame, Shift+← → one second, Space plays / pauses.</p>
     <p>The start frame is kept, the end frame is not (a window 0:10.00 → 0:20.00 at 30 fps = exactly 300 frames). You can
     also type the times (m:ss.ss). Overlapping windows are merged.</p>
     <p><b>Each window → its own video</b>: <code>name_00m10s-00m20s.mp4</code>, one per window.<br>

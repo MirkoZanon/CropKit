@@ -137,24 +137,43 @@
         <div class="stephint">
           <span class="stepicon">⏳</span>
           <div><b>Choose the time windows to keep</b>
-            <div class="small muted" id="cutSub">Find the start, press <b>⟦ Start here</b>, find the end, press <b>End here ⟧</b>.
-              Add as many windows as you like. Videos without windows stay whole.</div></div>
+            <div class="small muted" id="cutSub">Play or drag to the moment you want. Then either mark <b>⟦ Start</b> and
+              <b>End ⟧</b>, or keep a time <b>around this moment</b>. Add as many windows as you like; videos without windows
+              stay whole.</div></div>
         </div>
         <div class="touchline" id="cutTouch"></div>
-        <div class="cutstage"><img id="cutImg" alt=""><div class="cutbusy hidden" id="cutBusy">…</div></div>
-        <div class="timeline" id="timeline"><div class="tlwins" id="tlWins"></div><div class="tlpend hidden" id="tlPend"></div>
-          <div class="tlhead" id="tlHead"></div></div>
+        <div class="cutstage"><video id="cutVid" playsinline preload="auto" class="hidden"></video><img id="cutImg" alt="">
+          <div class="cutbusy hidden" id="cutBusy">…</div>
+          <div class="cutprep hidden" id="cutPrep"><b>Preparing a fast preview…</b><div class="pbar"><i id="cutPrepBar"></i></div>
+            <span id="cutPrepTxt">Meanwhile you can already work – pictures just come a bit slower.</span></div></div>
+        <div class="timeline" id="timeline"><div class="tlstrip" id="tlStrip"></div><div class="tlwins" id="tlWins"></div>
+          <div class="tlpend hidden" id="tlPend"></div><div class="tlhead" id="tlHead"></div></div>
         <input type="range" id="cutSlider" min="0" max="1" step="0.001" value="0">
         <div class="cutctl">
+          <button id="cutPlay" class="primary playbtn" title="Play / pause (Space)">▶</button>
+          <select id="cutSpeed" title="Playing speed">
+            <option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option>
+            <option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option>
+          </select>
+          <button id="cutMute" title="Sound on / off">🔊</button>
           <button id="cutM1s" title="1 second back (Shift+←)">−1 s</button>
-          <button id="cutM1f" title="1 frame back (←)">◀ frame</button>
+          <button id="cutM1f" title="1 frame back (←)">◀ 1</button>
           <span class="cuttime" id="cutTime">0:00.00</span>
-          <button id="cutP1f" title="1 frame forward (→)">frame ▶</button>
+          <button id="cutP1f" title="1 frame forward (→)">1 ▶</button>
           <button id="cutP1s" title="1 second forward (Shift+→)">+1 s</button>
-          <button id="cutFull" title="Show the frame at its full original resolution (slower) – the cut always uses the original frames">🔍 Full res</button>
-          <div class="spacer"></div>
+          <button id="cutFull" title="Show this frame from the original file at full resolution (slower) – results are always made from the original">🔍 Original</button>
+        </div>
+        <div class="around">
           <button class="primary" id="cutStart" title="Start a window at this frame ( [ )">⟦ Start here</button>
-          <button class="primary" id="cutEnd" title="End the window at this frame ( ] )" disabled>End here ⟧</button>
+          <button class="primary" id="cutEnd" title="End the window at this frame – this frame is not included ( ] )" disabled>End here ⟧</button>
+          <span class="or">or</span>
+          <span class="lbl">around this moment:</span> keep
+          <input type="number" id="arBefore" min="0" step="1" value="0"><select id="arBeforeU"><option value="1">s</option><option value="60">min</option></select>
+          before and
+          <input type="number" id="arAfter" min="0" step="1" value="30"><select id="arAfterU"><option value="1" selected>s</option><option value="60">min</option></select>
+          after
+          <button class="primary" id="arAdd" title="Add this window (A)">＋ Add</button>
+          <span class="small muted" id="arPrev"></span>
         </div>
         <div class="cutwins" id="cutWins"></div>
         <div class="cutfoot">

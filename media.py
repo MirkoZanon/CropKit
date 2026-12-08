@@ -287,6 +287,8 @@ def video_info(path) -> dict:
     if m:
         fps = float(m.group(1))
     codec = pix = None
+    prof = re.search(r"Video:\s*\w+\s*\(([^)]*)\)", txt)
+    profile = prof.group(1) if prof else ""
     m = re.search(r"Video:\s*(\w+)[^,]*,\s*(\w+)", txt)
     if m:
         codec, pix = m.groups()
@@ -301,7 +303,7 @@ def video_info(path) -> dict:
     st = re.search(r"Duration:.*?start:\s*(-?\d+(?:\.\d+)?)", txt)
     return {"kind": "video", "duration": dur, "fps": fps, "codec": codec, "pix_fmt": pix,
             "size": size, "audio": has_audio, "created": m.group(1) if m else None,
-            "start": float(st.group(1)) if st else 0.0}
+            "start": float(st.group(1)) if st else 0.0, "profile": profile}
 
 
 def media_info(path) -> dict:
@@ -657,6 +659,110 @@ def output_ext(kind, src, settings, copy=False) -> str:
     if transparent and ext in (".jpg", ".bmp"):
         ext = ".png"                         # these formats can't store transparency
     return ext
+
+
+# ============================================================================ fast preview copies (proxies)
+# A big 4K/HEVC file takes 0.3–2 s per picture to decode. For moving around in a video (Cut step) CropKit makes once a
+# small copy – 360 px high, EVERY frame with its original time, short keyframe distance, sound – that the browser plays
+# and scrubs instantly. Only the preview uses it; results are always made from the original.
+PROXY_H = 360
+
+
+def _ffmpeg_major() -> int:
+    try:
+        out = subprocess.run([FFMPEG, "-version"], capture_output=True, text=True, timeout=10).stdout
+        m = re.search(r"version\s+n?(\d+)", out)
+        return int(m.group(1)) if m else 4
+    except Exception:
+        return 4
+
+
+_FFV = []
+
+
+def passthrough_args() -> list:
+    """Keep every frame with its own time stamp (no frames added or dropped)."""
+    if not _FFV:
+        _FFV.append(_ffmpeg_major())
+    return ["-fps_mode", "passthrough"] if _FFV[0] >= 5 else ["-vsync", "passthrough"]
+
+
+def proxy_key(src) -> str:
+    import hashlib
+    parts = src.parts if isinstance(src, Joined) else [Path(src)]
+    sig = "|".join(f"{p.resolve()}:{p.stat().st_mtime_ns}:{p.stat().st_size}" for p in parts) + f"|h{PROXY_H}|v2"
+    return hashlib.sha1(sig.encode()).hexdigest()[:20]
+
+
+def browser_playable(src) -> bool:
+    """Small H.264 files can be played by the browser directly – no preview copy needed."""
+    if isinstance(src, Joined):
+        return False
+    i = media_info(src)
+    w, h = i.get("size") or (0, 0)
+    prof = (i.get("profile") or "").lower()
+    return (Path(src).suffix.lower() in (".mp4", ".m4v", ".mov") and i.get("codec") == "h264"
+            and (i.get("pix_fmt") or "yuv420p") in ("yuv420p", "yuvj420p") and max(w, h) <= 1920
+            and not any(x in prof for x in ("4:4:4", "4:2:2", "high 10", "lossless")))
+
+
+def make_proxy(src, dst: Path, progress=None, cancel: threading.Event | None = None, procs: set | None = None):
+    """Make the preview copy (see above). Returns (ok, error)."""
+    info = media_info(src)
+    dur = info.get("duration") or 0
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.stem + ".partial.mp4")
+    joined = isinstance(src, Joined)
+    src_args = ["-f", "concat", "-safe", "0", "-i", str(src.concat_list(dst.parent, dst.stem))] if joined \
+        else ["-i", str(src)]
+    hw = ["-hwaccel", "videotoolbox"] if sys.platform == "darwin" else []
+    err = ""
+    for dec in ([hw, []] if hw else [[]]):
+        cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-progress", "pipe:1", *dec, *src_args,
+               "-map", "0:v:0", "-map", "0:a:0?",
+               "-vf", f"scale=-2:{PROXY_H}:flags=fast_bilinear,format=yuv420p", *passthrough_args(),
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-g", "12", "-keyint_min", "12",
+               "-sc_threshold", "0", "-tune", "fastdecode",
+               "-c:a", "aac", "-b:a", "64k", "-ac", "1", "-movflags", "+faststart", str(tmp)]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **_no_window())
+        if procs is not None:
+            procs.add(proc)
+        errlines = []
+        threading.Thread(target=lambda: errlines.extend(proc.stderr), daemon=True).start()
+        for line in proc.stdout:
+            if cancel is not None and cancel.is_set():
+                proc.kill()
+                break
+            if line.startswith("out_time_us=") and dur and progress:
+                try:
+                    us = int(line.split("=")[1])
+                    if us >= 0:
+                        progress(min(us / 1e6 / dur, 1.0))
+                except ValueError:
+                    pass
+        proc.wait()
+        if procs is not None:
+            procs.discard(proc)
+        if cancel is not None and cancel.is_set():
+            tmp.unlink(missing_ok=True)
+            return False, "stopped"
+        if proc.returncode == 0 and tmp.exists():
+            os.replace(tmp, dst)
+            return True, ""
+        err = "".join(errlines[-6:])
+        tmp.unlink(missing_ok=True)
+    return False, err or "ffmpeg failed"
+
+
+def make_filmstrip(video: Path, dst: Path, duration: float, n: int = 48, h: int = 54) -> bool:
+    """n small pictures evenly spread over the video, side by side in one image (for the time bar)."""
+    if not duration:
+        return False
+    cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
+           "-vf", f"fps={n / duration:.6f},scale=-2:{h},tile={n}x1", "-frames:v", "1", "-q:v", "5", str(dst)]
+    r = subprocess.run(cmd, capture_output=True, **_no_window())
+    return r.returncode == 0 and Path(dst).exists()
 
 
 # ============================================================================ picture adjustments
