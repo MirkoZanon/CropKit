@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.14.1 – explained for everyone
+- **What will change in your files**: plain wording, and every box opens a short explanation (“what this means ›”) –
+  e.g. what MP4 and H.264 are, why a video is compressed once when saving and what the quality number means
+  (“20 – very high, no visible difference”), how frames are left out, what Crop and Resize do to the pixels.
+- **Review → Before → after**: click any line for the same explanation; file types and quality written out.
+- **Resize**: “Am I losing pixels? Is information thrown away or averaged?” – a small picture and plain answer
+  (fewer pixels, each one the average of the block it replaces; fine details blend; nothing invented or moved).
+- Settings → Save: the quality slider says what each number means.
+
 ## 1.14.0 – fast with big videos
 - **Cut in time is instant, also for long 4K/HEVC files**: the first time you open a big video, CropKit makes a small
   preview copy in the background (360 px, every frame with its original time, sound). Then you can **play it** (¼× to

@@ -349,6 +349,24 @@
         <h3><span class="tci">⤡</span>Resize <span class="muted small">= scale the picture</span> <span class="info" data-help="resize_what">i</span></h3>
         <p class="small lead">Changes <b>how many pixels</b> the picture has (e.g. 3840 × 2160 → 1280 × 720). Nothing is cut
           off – the whole picture (or your area) is kept, just smaller or bigger.</p>
+        <details class="faq">
+          <summary>Am I losing pixels? Is information thrown away or averaged?</summary>
+          <div class="faqbody">
+            <svg viewBox="0 0 132 56" class="avgsvg" aria-hidden="true"><g><rect x="0" y="0" width="9" height="9" fill="rgb(100,199,153)"/><rect x="9" y="0" width="9" height="9" fill="rgb(134,181,136)"/><rect x="18" y="0" width="9" height="9" fill="rgb(195,63,240)"/><rect x="27" y="0" width="9" height="9" fill="rgb(106,119,169)"/><rect x="36" y="0" width="9" height="9" fill="rgb(223,180,241)"/><rect x="45" y="0" width="9" height="9" fill="rgb(141,98,179)"/><rect x="0" y="9" width="9" height="9" fill="rgb(202,98,253)"/><rect x="9" y="9" width="9" height="9" fill="rgb(139,63,136)"/><rect x="18" y="9" width="9" height="9" fill="rgb(80,70,197)"/><rect x="27" y="9" width="9" height="9" fill="rgb(47,128,241)"/><rect x="36" y="9" width="9" height="9" fill="rgb(192,159,229)"/><rect x="45" y="9" width="9" height="9" fill="rgb(141,173,154)"/><rect x="0" y="18" width="9" height="9" fill="rgb(133,84,129)"/><rect x="9" y="18" width="9" height="9" fill="rgb(74,186,175)"/><rect x="18" y="18" width="9" height="9" fill="rgb(106,171,197)"/><rect x="27" y="18" width="9" height="9" fill="rgb(147,189,218)"/><rect x="36" y="18" width="9" height="9" fill="rgb(186,149,224)"/><rect x="45" y="18" width="9" height="9" fill="rgb(189,119,206)"/><rect x="0" y="27" width="9" height="9" fill="rgb(214,67,191)"/><rect x="9" y="27" width="9" height="9" fill="rgb(195,101,203)"/><rect x="18" y="27" width="9" height="9" fill="rgb(178,86,174)"/><rect x="27" y="27" width="9" height="9" fill="rgb(202,128,192)"/><rect x="36" y="27" width="9" height="9" fill="rgb(71,76,243)"/><rect x="45" y="27" width="9" height="9" fill="rgb(203,183,142)"/><rect x="0" y="36" width="9" height="9" fill="rgb(128,77,225)"/><rect x="9" y="36" width="9" height="9" fill="rgb(78,65,195)"/><rect x="18" y="36" width="9" height="9" fill="rgb(149,166,150)"/><rect x="27" y="36" width="9" height="9" fill="rgb(51,71,216)"/><rect x="36" y="36" width="9" height="9" fill="rgb(223,144,191)"/><rect x="45" y="36" width="9" height="9" fill="rgb(169,120,129)"/><rect x="0" y="45" width="9" height="9" fill="rgb(119,61,139)"/><rect x="9" y="45" width="9" height="9" fill="rgb(67,197,128)"/><rect x="18" y="45" width="9" height="9" fill="rgb(90,164,194)"/><rect x="27" y="45" width="9" height="9" fill="rgb(196,127,159)"/><rect x="36" y="45" width="9" height="9" fill="rgb(216,70,206)"/><rect x="45" y="45" width="9" height="9" fill="rgb(120,152,155)"/></g><path d="M0 27h54M27 0v54" stroke="#fff" stroke-width="1.2"/>
+<path d="M58 27h14" stroke="#8a94a6" stroke-width="2"/><path d="M68 23l5 4-5 4" fill="none" stroke="#8a94a6" stroke-width="2"/><g><rect x="78" y="0" width="27" height="27" fill="rgb(129,124,180)"/><rect x="105" y="0" width="27" height="27" fill="rgb(152,146,207)"/><rect x="78" y="27" width="27" height="27" fill="rgb(135,109,178)"/><rect x="105" y="27" width="27" height="27" fill="rgb(161,119,181)"/></g></svg>
+            <div>
+              <p><b>Making smaller:</b> yes, the picture gets <b>fewer pixels</b> – but no pixel is simply dropped. Each new
+                pixel gets the <b>average colour</b> of the block of original pixels it replaces (in the picture: 3 × 3 → 1).
+                3840 × 2160 → 1280 × 720 means 9 times fewer pixels.</p>
+              <p><b>What you lose:</b> details smaller than one new pixel blend together (a whisker 1 pixel thin becomes a
+                faint line). Shapes, positions and colours stay right; nothing is invented, sharpened or moved.</p>
+              <p><b>Making bigger:</b> the in-between pixels are calculated from their neighbours – the picture gets bigger,
+                but not more detailed.</p>
+              <p class="muted">For DeepLabCut: the body parts you track should stay several pixels wide – check the
+                result in Review → Before → after.</p>
+            </div>
+          </div>
+        </details>
         <div class="vopts three" id="resizeModes">
           <label class="vopt"><input type="radio" name="resize_mode" value="fit"><svg viewBox="0 0 92 46" class="vsvg"><rect x="2" y="7" width="40" height="32" rx="2" class="pic"/><rect x="56" y="4" width="34" height="38" rx="1" class="box"/><rect x="56" y="11" width="34" height="24" rx="2" class="pic"/><path d="M44 23h9" class="arw"/></svg><b>Fit in a box</b>
             <small>as big as possible inside W × H, shape kept</small></label>
@@ -447,7 +465,7 @@
           <input type="range" id="s_jpeg_quality" min="50" max="100" step="1">
           <label class="lbl">Video quality <span id="crfVal" class="mono small"></span> <span class="info" data-help="crf">i</span></label>
           <input type="range" id="s_crf" min="14" max="32" step="1">
-          <div class="rangelabels small muted"><span>best</span><span>smallest file</span></div>
+          <div class="rangelabels small muted"><span>best quality, bigger files</span><span>smaller files, softer</span></div>
           </div>
           <label class="chk row"><input type="checkbox" id="s_audio"> Keep the sound of videos</label>
           <button id="btnUseDefaultOut" class="linklike small">Use the default folder (“cropped” inside your folder)</button>
@@ -471,6 +489,8 @@
           <figure><div class="baimg"><img id="baAfter" alt=""></div><figcaption id="baAcap">result</figcaption></figure>
         </div>
         <table class="batab" id="baTab"></table>
+        <div class="touchinfo hidden" id="baInfo"></div>
+        <p class="small muted bahint">Click a line to see what it means.</p>
       </div>
       <div id="review" class="review"></div>
       <div id="existingBox" class="existing hidden"></div>

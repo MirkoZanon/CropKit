@@ -495,3 +495,25 @@ body.joinonly .notjoin { display: none; }
 .cutcard > .cutstage { flex: 1 1 0; min-height: 190px; flex-shrink: 1; }
 .cutcard .stephint { margin-bottom: 0; }
 .tlhead { width: 3px; background: #ff3b3b; box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px rgba(0,0,0,.65); }
+
+/* what-will-change boxes: clickable, with a plain explanation underneath */
+button.tp { font: inherit; text-align: left; cursor: pointer; }
+.touch .tp:hover { border-color: #9fbaf0; }
+.touch .tp.open { box-shadow: 0 0 0 2px var(--accent); }
+.touch .tp em.no { color: #9aa1ad; font-weight: 500; }
+.touch .tp .tq { font-size: 10.5px; color: var(--accent); opacity: .75; margin-top: 2px; }
+.touchinfo { margin-top: 8px; background: #fff; border: 1px solid #cfdcf5; border-left: 4px solid var(--accent); border-radius: 10px; padding: 10px 14px; font-size: 13.5px; line-height: 1.5; color: #1f2937; }
+.touchinfo .tih { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.touchinfo .tih .tclose { margin-left: auto; padding: 1px 8px; }
+.touchinfo p { margin: 4px 0; }
+.batab tr[data-k] { cursor: pointer; }
+.batab tr[data-k]:hover td { background: #eef4ff; }
+.bahint { margin: 6px 0 0; }
+
+.faq { background: #f6f8fb; border-radius: 10px; padding: 7px 10px; margin: 2px 0 10px; font-size: 12.5px; }
+.faq summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.faqbody { display: grid; grid-template-columns: 132px 1fr; gap: 12px; margin-top: 8px; align-items: start; }
+.faqbody p { margin: 0 0 5px; line-height: 1.45; color: #374151; }
+.avgsvg { width: 132px; height: 56px; border-radius: 4px; }
+.touch .tp, .touch .tp span, .touch .tp b { white-space: normal; overflow-wrap: anywhere; }
+.touch .tp { overflow: hidden; }

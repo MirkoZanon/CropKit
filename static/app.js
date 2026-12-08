@@ -1279,7 +1279,7 @@ function fillSettings(s) {
   $(`input[name=bg][value=${radio}]`).checked = true;
   if (radio === "custom") $("#bgColor").value = colorToHex(bg);
   $("#transpOpts").classList.toggle("hidden", bg !== "transparent");
-  $("#crfVal").textContent = s.crf; $("#jqVal").textContent = s.jpeg_quality;
+  $("#crfVal").textContent = `${s.crf} – ${qualityWords(s.crf)}`; $("#jqVal").textContent = s.jpeg_quality;
   adjLabels();
   const m = s.resize_mode;
   $(".boxopts").classList.toggle("hidden", m === "percent");
@@ -1317,7 +1317,7 @@ $$("[id^=s_], input[name=bg], input[name=resize_mode], input[name=frame], #bgCol
   if (el.id.startsWith("s_update_")) return;
   el.addEventListener("change", onSettingChange);
 });
-$("#s_crf").addEventListener("input", (e) => ($("#crfVal").textContent = e.target.value));
+$("#s_crf").addEventListener("input", (e) => ($("#crfVal").textContent = `${e.target.value} – ${qualityWords(e.target.value)}`));
 $("#s_jpeg_quality").addEventListener("input", (e) => ($("#jqVal").textContent = e.target.value));
 $("#sizePreset").onchange = (e) => {
   if (!e.target.value) return;
@@ -1597,43 +1597,96 @@ $("#btnAdjReset").onclick = () => saveSettings({ brightness: 0, contrast: 1, gam
 // ============================================================================ what changes – one table for the whole app
 // For every property of a file: which tool changes it and how; everything else stays exactly as the original.
 const PROPS = [
-  { k: "time", i: "⏳", n: "Duration", same: "same length, every moment kept" },
-  { k: "fps", i: "⏱", n: "Frame rate", same: "same frames per second" },
-  { k: "area", i: "✂️", n: "Picture area", same: "the whole picture" },
-  { k: "size", i: "📐", n: "Size in pixels", same: "original width × height" },
-  { k: "look", i: "🎨", n: "Brightness & colours", same: "as filmed" },
-  { k: "file", i: "💾", n: "File type & quality", same: "same file, copied bit for bit" },
+  { k: "time", i: "⏳", n: "Duration", same: "same length, nothing left out",
+    sameLong: "The video keeps its full length – every moment is still there." },
+  { k: "fps", i: "⏱", n: "Frame rate", same: "every frame kept",
+    sameLong: "A video is a series of still pictures (frames), e.g. 30 or 60 per second. All of them are kept." },
+  { k: "area", i: "✂️", n: "Picture area", same: "the whole picture",
+    sameLong: "Nothing is cut away from the picture – you see everything the camera filmed." },
+  { k: "size", i: "📐", n: "Size in pixels", same: "every pixel kept",
+    sameLong: "The picture keeps all its pixels: same width × height as filmed, no scaling." },
+  { k: "look", i: "🎨", n: "Brightness & colours", same: "as filmed",
+    sameLong: "Brightness, contrast and colours are not adjusted." },
+  { k: "file", i: "💾", n: "File & quality", same: "copied as it is",
+    sameLong: "The video data is copied bit for bit: same file type, same quality, nothing compressed again." },
 ];
+// the quality number (CRF) in words – lower = better and bigger files
+function qualityWords(crf) {
+  crf = +crf;
+  return crf <= 17 ? "practically lossless (very big files)" : crf <= 19 ? "looks identical to the original"
+    : crf <= 21 ? "very high – no visible difference" : crf <= 24 ? "high – the usual standard for video"
+    : crf <= 28 ? "medium – smaller files, fine details a bit softer" : "low – small files, visible loss";
+}
+// For every property: what the chosen tools do to it – a short line for the box and a plain explanation for "what this means"
 function effects(s) {
-  const t = s.tasks || {}, e = {}, add = (k, txt, tool) => (e[k] = e[k] || []).push({ txt, tool });
-  const bg = s.background === "transparent" ? "transparent" : s.background;
-  if (t.join) add("time", "longer: the parts one after the other", "Join");
-  if (t.trim) add("time", "shorter: only the windows you keep", "Cut in time");
-  if (t.fps) add("fps", `${s.fps} fps: frames dropped, none blended – same duration`, "Frame rate");
-  if (t.crop) add("area", `only your area – outside ${bg}`, "Crop");
+  const t = s.tasks || {}, e = {}, add = (k, txt, tool, long) => (e[k] = e[k] || []).push({ txt, tool, long });
+  const bg = s.background === "transparent" ? "transparent (see-through)" : s.background;
+  if (t.join) add("time", "longer: parts played one after the other", "Join",
+    "The parts of a split recording are put one after the other into one continuous video, in the order of the Join step. Nothing is added or lost at the joins.");
+  if (t.trim) add("time", "shorter: only your time windows", "Cut in time",
+    "Only the time windows you marked are kept; everything before, between and after them is left out. The cut is exact to the frame: the start frame is the first one kept.");
+  if (t.fps) add("fps", `${s.fps} per second – some frames left out, the rest untouched`, "Frame rate",
+    `A video is a series of still pictures (frames), e.g. 60 per second. At ${s.fps} fps CropKit keeps one picture every 1/${s.fps} s and leaves out the ones in between (from 60 fps: 1 of every ${fmtN(60 / s.fps)}). The kept pictures are not changed or blended, and the video lasts exactly as long. Movements look less smooth, and very fast events between two kept pictures are not seen.`);
+  if (t.crop) add("area", `only your area – outside: ${bg}`, "Crop",
+    `Everything outside the area you drew is removed and the space around it is filled with ${bg}. Pixels inside the area are copied exactly, one to one – only the edge of a circle or free shape is softened over about 1 pixel so it isn't jagged.`);
   if (t.resize) {
-    const m = s.resize_mode;
-    add("size", m === "percent" ? `scaled to ${s.percent}%` : m === "exact" ? `scaled to exactly ${s.out_w} × ${s.out_h}`
-      : `scaled to fit ${s.out_w} × ${s.out_h}` + (s.uniform ? " (+ borders: all the same)" : ""), "Resize");
-  } else if (t.crop) add("size", s.uniform ? "same canvas for all (borders added) – not scaled" : "just the area's size – not scaled", "Crop");
-  if (t.adjust && adjText(s)) add("look", adjText(s), "Adjust");
-  if (!onlyJoinS(s) && anyTaskS(s)) add("file", `videos → MP4 (H.264), made once at quality ${s.crf}` +
-    (s.background === "transparent" && t.crop ? " (transparent: .mov/.webm)" : "") +
-    (s.image_format && s.image_format !== "same" ? ` · images → ${s.image_format.toUpperCase()}` : ""), t.adjust ? "Convert" : "saving");
+    const m = s.resize_mode, up = s.allow_upscale;
+    const how = " Each new pixel gets the average colour of the original pixels it replaces – no pixel is simply thrown away and nothing is invented, but details smaller than one new pixel blend together. The whole picture stays (nothing is cut off) and its proportions are kept.";
+    const ex = " Example: 3840 × 2160 → 1280 × 720 has 9 times fewer pixels – each new pixel is the average of a 3 × 3 block.";
+    if (m === "percent") add("size", `${s.percent}% on each side – ${+s.percent < 100 ? "fewer pixels, averaged" : "more pixels, calculated"}`, "Resize",
+      `Width and height are multiplied by ${s.percent}% – the picture keeps ${fmtN((s.percent / 100) ** 2 * 100)}% of its pixels.` + (+s.percent < 100 ? how + ex
+        : " Enlarging calculates the new in-between pixels from their neighbours (bicubic): the picture gets bigger but gains no new detail."));
+    else if (m === "exact") add("size", `every result exactly ${s.out_w} × ${s.out_h} – pixels averaged`, "Resize",
+      `Every result is made exactly ${s.out_w} × ${s.out_h} pixels.` + how + ex + ` If the shape doesn't match, CropKit ${s.exact_fit === "fill" ? "fills the frame and cuts the edges that stick out" : s.exact_fit === "stretch" ? "stretches the picture (it gets distorted)" : "adds borders"}.`);
+    else add("size", `made smaller to fit ${s.out_w} × ${s.out_h} – pixels averaged, nothing cut`, "Resize",
+      `Pictures bigger than ${s.out_w} × ${s.out_h} are made smaller until they fit inside: they get fewer pixels.` + how + ex +
+        (up ? " Smaller pictures are enlarged to fill the box (in-between pixels are calculated – bigger, but no new detail)." : " Pictures already smaller than the box keep their pixels.") +
+        (s.uniform ? ` Then borders are added so every result is exactly ${s.out_w} × ${s.out_h}.` : ""));
+  } else if (t.crop) add("size", s.uniform ? "same canvas for all – borders added, not scaled" : "just the size of your area – not scaled", "Crop",
+    "Crop does not scale: every pixel inside your area keeps its size (one to one). The result is just the rectangle around your area" +
+      (s.uniform ? ", placed in the middle of a canvas that has the same width × height for every file (the extra space is filled with the background)." : ", so results of different areas have different sizes."));
+  if (t.adjust && adjText(s)) add("look", adjText(s), "Adjust",
+    "Each pixel's brightness and colour value is changed by the same formula: brightness adds or removes light everywhere, contrast spreads the values away from mid-grey, midtones lighten or darken the greys while black and white stay, colour sets how saturated it is. Nothing moves, nothing is blurred or sharpened.");
+  if (!onlyJoinS(s) && anyTaskS(s)) {
+    const transp = s.background === "transparent" && t.crop;
+    add("file", transp ? "MOV/WebM with transparency" : `MP4 – plays everywhere · quality: ${qualityWords(s.crf).split(" – ")[0]}`, t.adjust ? "Convert" : "Saving",
+      (transp ? "Videos are saved as .mov (ProRes 4444) or .webm (VP9): file types that can store see-through areas, for slides and editing. They are bigger files. "
+        : "<b>MP4</b> is the file type – it plays on every computer, phone, web browser, in PowerPoint and in DeepLabCut. Inside it the pictures are stored with <b>H.264</b>, the most widely supported video format. ") +
+      `Videos are always stored compressed – your camera already did it (GoPros use H.265). Because CropKit changes the pictures, it has to compress them again, <b>once</b>, when it saves. The <b>quality number</b> says how strongly: lower = better and bigger files – 18 looks identical to the original, 23 is the usual standard, 28 is visibly softer. Yours is <b>${s.crf}: ${qualityWords(s.crf)}</b> (change it under Settings → Save). Compression only drops details the eye hardly notices; it never moves, crops or rescales anything.` +
+      ` Sound is ${s.audio ? "kept" : "removed"}.` + (s.image_format && s.image_format !== "same" ? ` Images are saved as ${s.image_format.toUpperCase()}${s.image_format === "png" ? " (no quality loss)" : ""}.` : " Images keep their file type."));
+  }
   return e;
 }
 const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 const anyTaskS = (s) => Object.values(s.tasks || {}).some(Boolean);
 const onlyJoinS = (s) => { const t = s.tasks || {}; return !!t.join && !(t.trim || t.crop || t.resize || t.fps || t.adjust); };
+const byPhrase = (x) => !x ? "not touched" : x.length === 1 && x[0].tool === "Saving"
+  ? "changed when CropKit saves the new file" : `changed by <b>${x.map((y) => y.tool).join(" and ")}</b>`;
 function renderTouch(el, s) {
   if (!el || !s) return;
   const e = effects(s);
+  let info = el.nextElementSibling;
+  if (!info || !info.classList.contains("touchinfo")) { info = document.createElement("div"); info.className = "touchinfo hidden"; el.after(info); }
   el.innerHTML = PROPS.map((p) => {
     const x = e[p.k];
-    return `<div class="tp ${x ? "chg" : ""}" title="${x ? "Changed by " + x.map((y) => y.tool).join(" and ") : "Not touched"}">
+    return `<button type="button" class="tp ${x ? "chg" : ""} ${info.dataset.k === p.k && !info.classList.contains("hidden") ? "open" : ""}" data-k="${p.k}"
+      title="What this means">
       <span class="ti">${p.i}</span><b>${p.n}</b><span>${x ? x.map((y) => esc(y.txt)).join("; ") : p.same}</span>
-      ${x ? `<em>${x.map((y) => y.tool).join(" + ")}</em>` : ""}</div>`;
+      ${x ? `<em>${x.map((y) => y.tool === "Saving" ? "when saving" : y.tool).join(" + ")}</em>` : `<em class="no">not touched</em>`}<span class="tq">what this means ›</span></button>`;
   }).join("");
+  const show = (k) => {
+    const p = PROPS.find((q) => q.k === k), x = e[k];
+    info.dataset.k = k;
+    info.innerHTML = `<div class="tih"><span>${p.i}</span><b>${p.n}</b> – ${byPhrase(x)}
+        <button type="button" class="ghost small tclose" title="Close">✕</button></div>` +
+      (x ? x.map((y) => `<p>${y.long}</p>`).join("") : `<p>${p.sameLong}</p>`);
+    info.classList.remove("hidden");
+    el.querySelectorAll(".tp").forEach((b) => b.classList.toggle("open", b.dataset.k === k));
+    info.querySelector(".tclose").onclick = () => { info.classList.add("hidden"); el.querySelectorAll(".tp").forEach((b) => b.classList.remove("open")); };
+  };
+  el.querySelectorAll(".tp").forEach((b) => (b.onclick = () => (info.dataset.k === b.dataset.k && !info.classList.contains("hidden"))
+    ? info.querySelector(".tclose").click() : show(b.dataset.k)));
+  if (!info.classList.contains("hidden") && info.dataset.k) show(info.dataset.k);   // keep it open, with fresh numbers
 }
 function touchLine(el, changed, kept) {
   if (el) el.innerHTML = `<b>Changes:</b> ${changed} &nbsp;·&nbsp; <b style="color:#6b7280">Not touched:</b> ${kept}`;
@@ -1667,8 +1720,9 @@ async function loadBA(name) {
   $("#baBcap").textContent = `original · ${b.w} × ${b.h}` + (vid ? ` · ${fmtN(b.fps)} fps · at ${fmtTime(d.t)}` : "");
   $("#baAcap").textContent = `result · ${a.w} × ${a.h}` + (vid ? ` · ${fmtN(a.fps)} fps` : "");
   const dur = (x) => fmtDur(x), rows = [];
-  const row = (label, before, after, by) => rows.push(`<tr class="${by ? "chg" : "same"}"><td>${label}</td><td>${before}</td>
-    <td class="after">${by ? after : "unchanged"}</td><td class="by">${by || ""}</td></tr>`);
+  const KEY = { "⏳": "time", "⏱": "fps", "✂️": "area", "📐": "size", "🎨": "look", "💾": "file" };
+  const row = (label, before, after, by) => rows.push(`<tr class="${by ? "chg" : "same"}" data-k="${KEY[label.split(" ")[0]] || ""}" title="Click: what this means">
+    <td>${label}</td><td>${before}</td><td class="after">${by ? after : "unchanged"}</td><td class="by">${by || ""}</td></tr>`);
   if (vid) {
     const n = a.durations.length, total = a.durations.reduce((x, y) => x + y, 0);
     const byT = [b.parts > 1 ? "Join" : "", t.trim && Math.abs(total - b.duration) > 0.01 ? "Cut in time" : ""].filter(Boolean).join(" + ");
@@ -1687,9 +1741,22 @@ async function loadBA(name) {
     (a.canvas ? " – borders added to fill the canvas" : ""),
     (a.w !== b.w || a.h !== b.h) ? (scaled || (a.canvas && t.resize) ? "Resize" : "Crop") : "");
   row("🎨 Brightness & colours", "as filmed", adjText(s), t.adjust && adjText(s) ? "Adjust" : "");
-  row("💾 File", `.${b.ext}${vid ? " · " + b.codec + (b.audio ? " · sound" : "") : ""}`,
-    a.copy ? "" : `.${a.ext}${vid ? " · " + a.codec + (a.audio ? " · sound" : " · no sound") : ""} → ${a.results.map(esc).join(", ")}`, a.copy ? "" : (t.adjust ? "Convert" : "saving"));
+  const CODEC = { h264: "H.264", hevc: "H.265/HEVC", prores: "ProRes", vp9: "VP9", mpeg4: "MPEG-4", mjpeg: "Motion JPEG" };
+  const cname = (c) => CODEC[c] || (c || "").toUpperCase();
+  row("💾 File & quality", `${b.ext.toUpperCase()} file${vid ? ` (${cname(b.codec)})` + (b.audio ? ", with sound" : "") : ""}`,
+    a.copy ? "" : `${a.ext.toUpperCase()} file${vid ? ` (${cname(a.codec)}), compressed once – quality ${s.crf}: ${qualityWords(s.crf)}` + (a.audio ? ", with sound" : ", no sound") : ""}` +
+      `<br><span class="muted small">→ ${a.results.map(esc).join(", ")}</span>`, a.copy ? "" : (t.adjust ? "Convert" : "Saving"));
   $("#baTab").innerHTML = rows.join("");
+  const info = $("#baInfo"), E = effects(s);
+  $$("#baTab tr[data-k]").forEach((tr) => (tr.onclick = () => {
+    const k = tr.dataset.k, p = PROPS.find((q) => q.k === k), x = E[k];
+    if (!p) return;
+    if (info.dataset.k === k && !info.classList.contains("hidden")) { info.classList.add("hidden"); return; }
+    info.dataset.k = k;
+    info.innerHTML = `<div class="tih"><span>${p.i}</span><b>${p.n}</b> – ${byPhrase(x)}</div>` +
+      (x ? x.map((y) => `<p>${y.long}</p>`).join("") : `<p>${p.sameLong}</p>`);
+    info.classList.remove("hidden");
+  }));
 }
 $("#baFile").onchange = (e) => loadBA(e.target.value);
 

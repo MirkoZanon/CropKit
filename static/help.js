@@ -121,8 +121,13 @@ window.INFO = {
   fps: `<p>Frames per second of the new videos. Frames are only <b>picked</b> – the one on screen at every 1/fps second, starting with
     the first frame – never blended (e.g. 60 → 10 keeps every 6th frame). Videos that already have fewer frames are not changed.</p>
     <p>For position tracking 10–15 fps is usually enough.</p>`,
-  crf: `<p>MP4 quality (x264 "CRF"): <b>lower = better quality, bigger files</b>. 18 is visually lossless, 20 is a good default,
-    23–26 gives small files.</p>`,
+  crf: `<p>Videos are always stored <b>compressed</b> (your camera already does it). CropKit changes the pictures, so it
+    compresses them again <b>once</b> when it saves, as MP4 with H.264 – the most compatible video format.</p>
+    <p>This number says how strongly: <b>lower = better quality and bigger files</b>.<br>
+    18 – looks identical to the original · 20 – very high, no visible difference (default) · 23 – the usual standard for
+    video · 28 – smaller files, fine details softer · 32 – small files, visible loss.</p>
+    <p>Each step of 6 roughly halves or doubles the file size. Compression drops only details the eye hardly sees; it never
+    moves, crops or rescales anything.</p>`,
   audio: `<p>Copy the sound track into the new videos. Off by default (not needed for tracking).</p>`,
   image_format: `<p>File type of the new images. <b>PNG / TIFF</b> are lossless, <b>JPEG / WebP</b> are small.</p>
     <p>With a transparent background JPEG is replaced by PNG automatically.</p>`,
