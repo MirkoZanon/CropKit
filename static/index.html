@@ -26,6 +26,7 @@
 <!-- ======================================================================= home -->
 <section id="home" class="home">
   <div class="hm">
+   <div class="hm-grid">
     <section class="hm-hero">
       <h1>What do you want to do?</h1>
       <p class="hm-sub">Pick one or more – CropKit does them together, in one go.
@@ -71,18 +72,21 @@
       </div>
     </section>
 
-    <section class="hm-card">
-      <div class="hm-h"><h2><span class="hm-ic">📁</span>Then choose your folder</h2></div>
-      <p class="muted small" style="margin:0 0 10px">The folder with the videos and/or images to process. Your originals are never changed.</p>
-      <div class="openrow">
-        <button id="btnOpenFolder" class="primary">📁 Open folder…</button>
-        <input id="folderPath" type="text" placeholder="…or paste a folder path and press Enter" spellcheck="false">
+    <aside class="hm-card hm-side">
+      <div class="hm-h"><h2><span class="hm-ic">📁</span>Then choose your files</h2></div>
+      <p class="muted small" style="margin:0 0 10px">A whole folder, or just one video or picture. Your originals are never changed.</p>
+      <div class="openbtns">
+        <button id="btnOpenFolder" class="primary">📁 A folder…</button>
+        <button id="btnOpenFile" class="primary">🎞 One file…</button>
       </div>
-      <div id="recentList" class="recent"></div>
+      <input id="folderPath" type="text" placeholder="…or paste a path, then Enter" spellcheck="false">
       <div id="continueRow" class="continue hidden">
         <button id="btnContinue" class="go big">Continue →</button>
       </div>
-    </section>
+      <div class="recenth small muted">Recent</div>
+      <div id="recentList" class="recent"></div>
+    </aside>
+   </div>
 
     <div class="hm-foot">
       <span id="footVersion">CropKit</span>
@@ -200,6 +204,7 @@
           <option value="new">not done yet</option>
         </select>
       </div>
+      <div id="singleBox" class="singlebox hidden"></div>
       <div id="subBox" class="subbox hidden">
         <label class="chk"><input type="checkbox" id="chkSub"> <span id="subTxt">Include subfolders</span>
           <span class="info" data-help="subfolders">i</span></label>

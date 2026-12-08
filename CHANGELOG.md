@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.0
+- **Work on just one file**: “🎞 One file…” on Home (or paste the path of a video/picture). CropKit then shows only that
+  file in every step – “Just this file: … · Show the whole folder”. Results go to the usual results folder next to it.
+  Recent files are listed next to recent folders.
+- **Home**: the tools on the left, “Then choose your files” on the right – always in view, no more scrolling down to
+  find it. Recipes on one line.
+
 ## 1.14.2
 - **Home explains in general, Settings with your values**: the “What will change” boxes on Home now say what each tool
   does without numbers (they're chosen later); in Settings the same boxes, titled “With your settings”, show and explain

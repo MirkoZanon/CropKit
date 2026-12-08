@@ -167,9 +167,17 @@ def _folder(arg) -> Path:
     return p
 
 
+# "Just this file": a single video/image was opened -> the steps only see that file (its folder is used for
+# rois.json / cuts.json and, by default, the results folder next to it). {folder path: {file names}}
+FOCUS: dict = {}
+
+
 def media_files(folder: Path, s=None, recursive=None) -> list[Path]:
     """The videos/images CropKit works on: the folder, and its subfolders when "Include subfolders" is on
-    (never the result folder itself or older result folders)."""
+    (never the result folder itself or older result folders). Only the opened file in "just this file" mode."""
+    only = FOCUS.get(str(Path(folder).resolve()))
+    if only:
+        return [Path(folder) / n for n in sorted(only) if (Path(folder) / n).is_file()]
     s = s or SETTINGS
     rec = s.get("subfolders") if recursive is None else recursive
     return media.list_media(folder, recursive=rec, exclude=[output_dir_for(folder, s)])
@@ -262,6 +270,21 @@ def pick_folder_dialog(prompt="Choose a folder") -> str:
     return r.stdout.strip()
 
 
+def pick_file_dialog(prompt="Choose a video or picture") -> str:
+    """Native dialog for ONE video or image (own process, never freezes the server)."""
+    if sys.platform == "darwin":
+        r = subprocess.run(["osascript", "-e", "activate", "-e",
+                            f'POSIX path of (choose file with prompt "{prompt}" of type {{"public.movie", "public.image"}})'],
+                           capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    exts = " ".join("*" + e for e in sorted(media.VIDEO_EXTS | media.IMAGE_EXTS))
+    code = ("import tkinter as tk; from tkinter import filedialog; r = tk.Tk(); r.withdraw(); "
+            "r.attributes('-topmost', True); "
+            f"print(filedialog.askopenfilename(title={prompt!r}, filetypes=[('Videos and pictures', {exts!r}), ('All files', '*')])); r.destroy()")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, **media._no_window())
+    return r.stdout.strip()
+
+
 def reveal(path: Path):
     path = Path(path)
     if sys.platform == "darwin":
@@ -316,6 +339,12 @@ def reset_settings():
 def pick_folder():
     prompt = (request.get_json(silent=True) or {}).get("prompt", "Choose a folder")
     return jsonify(path=pick_folder_dialog(prompt))
+
+
+@app.post("/api/pick-file")
+def pick_file():
+    prompt = (request.get_json(silent=True) or {}).get("prompt", "Choose a video or picture")
+    return jsonify(path=pick_file_dialog(prompt))
 
 
 @app.post("/api/reveal")
@@ -521,17 +550,28 @@ def file_list(folder: Path):
 
 @app.post("/api/folder")
 def open_folder():
+    """Body: {path} – a folder, or ONE video/image ("just this file": its folder is opened, showing only that file)."""
     global SETTINGS
-    folder = _folder((request.get_json(force=True) or {}).get("path"))
+    arg = Path(str((request.get_json(force=True) or {}).get("path") or "")).expanduser()
+    single = None
+    if arg.is_file():
+        if not media.media_kind(arg):
+            raise ValueError(f"{arg.name} is not a video or picture CropKit can open.")
+        folder, single = arg.parent, arg.name
+        FOCUS[str(folder.resolve())] = {single}
+    else:
+        folder = _folder(arg)
+        FOCUS.pop(str(folder.resolve()), None)
     files, _ = file_list(folder)
+    opened = str(folder / single) if single else str(folder)
     with SETTINGS_LOCK:
-        rec = [str(folder)] + [r for r in SETTINGS.get("recent_folders", []) if r != str(folder)]
+        rec = [opened] + [r for r in SETTINGS.get("recent_folders", []) if r != opened]
         SETTINGS["recent_folders"] = rec[:8]
         save_settings(SETTINGS)
     out_dir = output_dir_for(folder, SETTINGS)
-    n_sub, n_dirs = media.count_in_subfolders(folder, exclude=[out_dir])
+    n_sub, n_dirs = (0, 0) if single else media.count_in_subfolders(folder, exclude=[out_dir])
     return jsonify(path=str(folder), files=files, output_dir=str(out_dir), next_free_output=str(next_free_dir(out_dir)),
-                   recent=SETTINGS["recent_folders"], in_subfolders=n_sub, subfolder_count=n_dirs)
+                   recent=SETTINGS["recent_folders"], in_subfolders=n_sub, subfolder_count=n_dirs, single=single)
 
 
 @app.get("/api/info")

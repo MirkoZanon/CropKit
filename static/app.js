@@ -425,7 +425,10 @@ async function openFolder(path) {
       S.files = d2.files;
       toast(`No files directly in this folder – including its ${S.subDirs} subfolder${S.subDirs === 1 ? "" : "s"} (${S.inSub} files).`, false, 6000);
     }
-    $("#folderName").textContent = baseName(d.path); $("#folderPill").title = d.path + " – change folder (Home)";
+    S.single = d.single || null;
+    $("#folderName").textContent = S.single || baseName(d.path);
+    $("#folderPill").querySelector("span").textContent = S.single ? "🎞" : "📁";
+    $("#folderPill").title = (S.single ? d.path + "/" + S.single : d.path) + " – change (Home)";
     S.checked = new Set(S.files.map((f) => f.name));
     S.allowMissing = false; S.step = stepList()[0]; S.lastRun = null; S.lastResult = null; S.join = null;
     $("#jobs").innerHTML = ""; $("#afterRun").classList.add("hidden");
@@ -461,13 +464,18 @@ async function refreshFiles() {
 const baseName = (p) => String(p).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
 function fillRecent(list) {
   S.recent = list || [];
-  $("#recentList").innerHTML = S.recent.slice(0, 5).map((p) => `
-    <button class="rrow" data-path="${esc(p)}"><span class="ri">📁</span>
+  const isFile = (p) => /\.[a-z0-9]{2,5}$/i.test(p);
+  $("#recentList").innerHTML = S.recent.slice(0, 6).map((p) => `
+    <button class="rrow" data-path="${esc(p)}" title="${esc(p)}"><span class="ri">${isFile(p) ? "🎞" : "📁"}</span>
       <span class="rt"><b>${esc(baseName(p))}</b><small>${esc(p)}</small></span><span class="go">Open</span></button>`).join("");
   $$("#recentList .rrow").forEach((b) => (b.onclick = () => openFolder(b.dataset.path)));
 }
 $("#btnOpenFolder").onclick = async () => {
   const d = await api("/api/pick-folder", { prompt: "Choose the folder with your videos / images" }).catch((e) => toast(e.message, true));
+  if (d && d.path) openFolder(d.path);
+};
+$("#btnOpenFile").onclick = async () => {
+  const d = await api("/api/pick-file", { prompt: "Choose the video or picture to work on" }).catch((e) => toast(e.message, true));
   if (d && d.path) openFolder(d.path);
 };
 $("#folderPath").addEventListener("keydown", (e) => { if (e.key === "Enter") openFolder(e.target.value.trim()); });
@@ -481,9 +489,17 @@ function visibleFiles() {
 }
 // names with their subfolder in grey: "day1/ G12.MP4"
 const nameHtml = (f) => { const d = dirOf(f), n = dname(f); return d && n.startsWith(d + "/") ? `<span class="dirp">${esc(d)}/</span>${esc(n.slice(d.length + 1))}` : esc(n); };
+function renderSingleBox() {
+  const b = $("#singleBox");
+  b.classList.toggle("hidden", !S.single);
+  if (S.single) b.innerHTML = `<span>🎞</span><span>Just this file: <b>${esc(S.single)}</b> <span class="muted">in “${esc(baseName(S.folder))}”</span></span>
+    <span class="spacer"></span><button class="small" id="btnWholeFolder">Show the whole folder</button>`;
+  const w = $("#btnWholeFolder"); if (w) w.onclick = () => openFolder(S.folder);
+}
 function renderSubBox() {
+  renderSingleBox();
   const on = !!S.settings.subfolders, box = $("#subBox");
-  box.classList.toggle("hidden", !S.folder || (!S.inSub && !on));
+  box.classList.toggle("hidden", !S.folder || !!S.single || (!S.inSub && !on));
   $("#chkSub").checked = on;
   $("#subTxt").innerHTML = S.inSub ? `Include subfolders – <b>${S.inSub} more file${S.inSub === 1 ? "" : "s"}</b> in ${S.subDirs} subfolder${S.subDirs === 1 ? "" : "s"}`
     : "Include subfolders";
@@ -548,7 +564,7 @@ $("#fileFilter").onchange = (e) => { S.filter = e.target.value; renderFiles(); }
 
 // ============================================================================ steps: one thing at a time
 const STEP_NAME = { join: "Join videos", cut: "Cut in time", files: "Files", draw: "Draw areas", settings: "Settings", process: "Review & process", done: "Done" };
-const stepList = () => [...(joinOn() ? ["join"] : []), "files", ...(trimOn() ? ["cut"] : []), ...(cropOn() ? ["draw"] : []), "settings", "process", "done"];
+const stepList = () => [...(joinOn() && !S.single ? ["join"] : []), "files", ...(trimOn() ? ["cut"] : []), ...(cropOn() ? ["draw"] : []), "settings", "process", "done"];
 function missingAreas() { return cropOn() ? selectedFiles().filter((f) => !f.roi) : []; }
 function stepProblem(step) {
   // why you can't go past this step yet ("" = fine)

@@ -526,3 +526,28 @@ button.tp { font: inherit; text-align: left; cursor: pointer; }
 .hm-chip { height: 32px; padding: 0 11px; font-size: 13px; white-space: nowrap; flex: 0 0 auto; }
 @media (max-width: 900px) { .tasks.six { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hm-chips { flex-wrap: wrap; } }
 .touchhead.small { font-size: 13px; margin: 0 0 6px; }
+
+/* Home: tools on the left, "choose your files" on the right – always in view */
+.hm { max-width: 1200px; padding: 22px 24px 40px; }
+.hm-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.hm-side { margin-top: 0; position: sticky; top: 10px; padding: 16px 16px; }
+.hm-side h2 { font-size: 17px; }
+.openbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.openbtns button { padding: 10px 6px; font-size: 14px; }
+.hm-side #folderPath { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.hm-side .continue { margin-top: 10px; }
+.hm-side .continue .go { width: 100%; }
+.recenth { margin: 14px 0 2px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.recenth:has(+ .recent:empty) { display: none; }
+.hm-side .rrow .rt small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 190px; }
+.hm-hero { padding: 22px 22px 18px; }
+.hm-hero h1 { font-size: 26px; }
+.hm-grid .touch { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hm-grid .tasks.six .task { min-height: 138px; padding: 12px 14px; }
+.hm-grid .hm-chips { flex-wrap: wrap; }
+@media (max-width: 980px) { .hm-grid { grid-template-columns: 1fr; } .hm-side { position: static; } }
+/* just one file */
+.singlebox { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 10px; border-radius: 11px; background: #fff8e6; border: 1px solid #f3dfa6; font-size: 13.5px; }
+.hm-grid .hm-chips { flex-wrap: nowrap; gap: 5px; }
+.hm-grid .hm-chip { padding: 0 8px; font-size: 12.5px; height: 30px; }
+.hm-grid .hm-chips > .muted { white-space: nowrap; }
