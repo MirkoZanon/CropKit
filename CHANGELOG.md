@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.1
+- Home is simpler: each tool tile has one short general description and what it leaves untouched – nothing more.
+  The detailed “what will change” boxes (with your values, sliders and sizes) are shown in the Settings step only,
+  where those values are chosen.
+
 ## 1.16.0 – Home as a pipeline
 - Home now reads top to bottom: **① Choose your files → ② What do you want to do? → ③ Where to save → ▶ Start**
   (the Start bar stays at the bottom of the window and says what will happen, e.g. “12 files → Crop · Frame rate →
