@@ -117,7 +117,7 @@ because it supports the hardware video decoder. Check in **Help → System check
    *More options*. Technical options (speed, app, updates) are in **⚙ Settings**.
 5. **Review & process** – what will happen, in order. Files processed before? Choose: skip them, process them again, or
    save everything in a new folder. Then **▶ Process**.
-6. **Done** – a summary of what was made, with *Show results*, *Process another folder* or *Change settings & run again*. One progress bar per file (%, time left, speed). New files go to `cropped/` inside your folder
+6. **Done** – a summary of what was made, with *Show results*, *Process another folder* or *Change settings & run again*. One progress bar per file (%, time left, speed). New files go to `processed/` next to your files
    (or the output folder you chose).
 
 The areas you draw are saved in `rois.json` next to your files, so you can stop and continue later,
@@ -134,7 +134,7 @@ keep), crop before resize (exact area, no work on pixels that are thrown away), 
 
 | Setting | What it does |
 |---|---|
-| Output folder | Empty = `cropped` inside the opened folder. |
+| Output folder | Empty = `processed` next to your files (or choose one on Home, step 3). |
 | Resize: fit inside a box | Scaled to fit inside W × H (proportions kept); optionally also enlarges smaller pictures. |
 | Resize: exact size | Exactly W × H – add borders, fill the frame (cut the edges) or stretch. |
 | Resize: percentage | e.g. 50 % = half width and height. |

@@ -411,9 +411,9 @@ $("#btnPrevRoi").onclick = () => {
 };
 
 // ============================================================================ folder & files
-async function openFolder(path) {
+const homeVisible = () => !$("#home").classList.contains("hidden");
+async function openFolder(path, stay = homeVisible()) {   // on Home: load and list the files, stay there
   if (!path) return;
-  if (!anyTask()) { toast("First pick what you want to do (Join, Crop, Resize or Frame rate).", true); return; }
   if (!(await leaveFile())) return;
   try {
     const d = await api("/api/folder", { path });
@@ -432,9 +432,9 @@ async function openFolder(path) {
     S.checked = new Set(S.files.map((f) => f.name));
     S.allowMissing = false; S.step = stepList()[0]; S.lastRun = null; S.lastResult = null; S.join = null;
     $("#jobs").innerHTML = ""; $("#afterRun").classList.add("hidden");
-    hideHome();
+    if (stay) renderHome(); else hideHome();
     S.cur = -1; S.prevRoi = [...S.files].reverse().find((f) => f.roi)?.roi || null;
-    $("#folderPath").value = d.path;
+    $("#folderPath").value = S.single ? d.path + "/" + S.single : d.path;
     fillRecent(d.recent);
     renderFiles(); renderRunSummary();
     if (joinOn()) await loadJoins();
@@ -446,8 +446,8 @@ async function openFolder(path) {
 async function refreshFiles() {
   if (!S.folder) return;
   try {
-    const d = await api("/api/folder", { path: S.folder });
-    S.inSub = d.in_subfolders || 0; S.subDirs = d.subfolder_count || 0;
+    const d = await api("/api/folder", { path: S.single ? S.folder + "/" + S.single : S.folder });
+    S.inSub = d.in_subfolders || 0; S.subDirs = d.subfolder_count || 0; S.outputDir = d.output_dir; S.nextFree = d.next_free_output;
     const byName = Object.fromEntries(d.files.map((f) => [f.name, f]));
     const same = d.files.length === S.files.length && S.files.every((f) => byName[f.name]);
     if (!same) {          // joined videos added/removed or Join switched on/off: new list, keep the choices made
@@ -472,11 +472,11 @@ function fillRecent(list) {
 }
 $("#btnOpenFolder").onclick = async () => {
   const d = await api("/api/pick-folder", { prompt: "Choose the folder with your videos / images" }).catch((e) => toast(e.message, true));
-  if (d && d.path) openFolder(d.path);
+  if (d && d.path) openFolder(d.path, true);
 };
 $("#btnOpenFile").onclick = async () => {
   const d = await api("/api/pick-file", { prompt: "Choose the video or picture to work on" }).catch((e) => toast(e.message, true));
-  if (d && d.path) openFolder(d.path);
+  if (d && d.path) openFolder(d.path, true);
 };
 $("#folderPath").addEventListener("keydown", (e) => { if (e.key === "Enter") openFolder(e.target.value.trim()); });
 
@@ -1846,12 +1846,73 @@ function renderHome() {
   renderAllTouch();
   const t = T();
   $$(".task[data-task]").forEach((b) => b.classList.toggle("on", !!t[b.dataset.task]));
-  const any = anyTask();
-  $("#continueRow").classList.toggle("hidden", !S.folder);
-  $("#btnContinue").disabled = !any;
-  $("#btnContinue").textContent = any ? `Continue with “${baseName(S.folder || "")}” →` : "Pick at least one thing to do";
+  renderHomeFiles(); renderHomeSave();
+  const any = anyTask(), n = S.folder ? S.files.length : 0;
+  const names = { join: "Join", trim: "Cut in time", crop: "Crop", resize: "Resize", fps: "Frame rate", adjust: "Convert & adjust" };
+  const chosen = Object.keys(names).filter((k) => t[k]).map((k) => names[k]);
+  $("#btnContinue").disabled = !(S.folder && n && any);
+  $("#startText").innerHTML = !S.folder ? "① Choose your files, ② pick what to do, then start."
+    : !n ? "No videos or pictures in the chosen folder – choose another one."
+    : !any ? `<b>${n} file${n === 1 ? "" : "s"}</b> chosen – now pick what to do (②).`
+    : `<b>${S.single ? esc(S.single) : n + " file" + (n === 1 ? "" : "s")}</b> → ${chosen.join(" · ")} → saved in <b>${esc(baseName(S.outputDir || ""))}</b>`;
   $("#footVersion").textContent = "CropKit " + (S.sys ? S.sys.version : "");
 }
+// ---- Home ①: the chosen files with what matters about them
+S.finfo = {};
+let finfoSeq = 0;
+async function loadHomeInfo() {
+  const seq = ++finfoSeq, key = (n) => S.folder + "|" + n;
+  const todo = S.files.map((f) => f.name).filter((n) => !S.finfo[key(n)]).slice(0, 200);
+  for (let i = 0; i < todo.length; i += 24) {
+    let d; try { d = await api("/api/files-info", { folder: S.folder, names: todo.slice(i, i + 24) }); } catch (e) { return; }
+    if (seq !== finfoSeq) return;
+    Object.entries(d).forEach(([n, v]) => (S.finfo[key(n)] = v));
+    renderHomeFiles(false);
+  }
+}
+function renderHomeFiles(load = true) {
+  const box = $("#homeFiles");
+  if (!S.folder) return;
+  const files = S.files, key = (n) => S.folder + "|" + n;
+  const nv = files.filter((f) => f.kind === "video").length, ni = files.length - nv;
+  const tot = files.reduce((a, f) => a + (f.bytes || 0), 0);
+  const durs = files.map((f) => (S.finfo[key(f.name)] || {}).duration || 0).reduce((a, b) => a + b, 0);
+  const head = S.single ? `🎞 Just this file in <b>${esc(baseName(S.folder))}</b> · <button class="linklike" id="hfWhole">show the whole folder</button>`
+    : `📁 <b>${esc(baseName(S.folder))}</b> · ${nv} video${nv === 1 ? "" : "s"}, ${ni} picture${ni === 1 ? "" : "s"} · ${fmtBytes(tot)}` +
+      (durs ? ` · ${fmtDur(durs)} of video` : "");
+  const sub = !S.single && S.inSub && !S.settings.subfolders ? `<div class="hfsub">+ ${S.inSub} more in ${S.subDirs} subfolder${S.subDirs === 1 ? "" : "s"} ·
+      <button class="linklike" id="hfSub">include them</button></div>` : (!S.single && S.settings.subfolders && S.subDirs ? `<div class="hfsub">subfolders included ·
+      <button class="linklike" id="hfSub">only this folder</button></div>` : "");
+  const row = (f) => {
+    const i = S.finfo[key(f.name)] || {}, vid = f.kind === "video";
+    const sz = i.size ? `${i.size[0]} × ${i.size[1]}` : "…";
+    return `<tr><td class="ic">${ficon(f)}</td><td class="nm" title="${esc(f.name)}">${nameHtml(f)}</td><td>${sz}</td>
+      <td>${vid ? (i.fps ? fmtN(i.fps) + " fps" : "…") : "picture"}</td><td>${vid ? (i.duration != null ? fmtDur(i.duration) : "…") : ""}</td>
+      <td class="muted">${vid && i.codec ? ({ h264: "H.264", hevc: "H.265", prores: "ProRes" }[i.codec] || i.codec) : ""}</td>
+      <td class="muted r">${fmtBytes(f.bytes || 0)}</td></tr>`;
+  };
+  box.innerHTML = `<div class="hfhead">${head}</div>${sub}` + (files.length ? `<div class="hftable"><table>
+      <thead><tr><th></th><th>File</th><th>Pixels</th><th>Frame rate</th><th>Duration</th><th>Format</th><th class="r">Size</th></tr></thead>
+      <tbody>${files.slice(0, 200).map(row).join("")}</tbody></table>${files.length > 200 ? `<div class="small muted">…and ${files.length - 200} more</div>` : ""}</div>`
+    : `<div class="hfempty">No videos or pictures here.</div>`);
+  const w = $("#hfWhole"); if (w) w.onclick = () => openFolder(S.folder, true);
+  const sb = $("#hfSub"); if (sb) sb.onclick = async () => { await saveSettings({ subfolders: !S.settings.subfolders }); await refreshFiles(); renderHome(); };
+  if (load) loadHomeInfo();
+}
+// ---- Home ③: where the results go
+function renderHomeSave() {
+  const custom = !!(S.settings.output_dir || "").trim();
+  $("#homeOutName").textContent = S.outputDir ? baseName(S.outputDir) : (custom ? baseName(S.settings.output_dir) : "processed");
+  $("#homeOutPath").textContent = S.outputDir || (custom ? S.settings.output_dir : "choose your files first – it goes next to them");
+  $("#btnHomeOutDef").classList.toggle("hidden", !custom);
+  $("#homeOutNote").innerHTML = custom ? "You chose this folder – results of every folder you open go here."
+    : `By default a folder called <b>${esc(S.settings.output_subfolder || "processed")}</b> is made next to your files${S.single ? " (next to the file)" : ""}.`;
+}
+$("#btnHomeOut").onclick = async () => {
+  const d = await api("/api/pick-folder", { prompt: "Choose the folder for the results" }).catch((e) => toast(e.message, true));
+  if (d && d.path) { await saveSettings({ output_dir: d.path }); if (S.folder) await refreshFiles(); renderHome(); }
+};
+$("#btnHomeOutDef").onclick = async () => { await saveSettings({ output_dir: "" }); if (S.folder) await refreshFiles(); renderHome(); };
 function showHome() {
   renderHome(); $("#home").classList.remove("hidden");
   $("#folderPill").classList.add("hidden"); $("#taskChips").classList.add("hidden");
@@ -1867,10 +1928,11 @@ $$(".task[data-task]").forEach((b) => (b.onclick = async () => {
   await saveSettings({ tasks: { ...T(), [k]: !T()[k] } }); renderHome();
 }));
 $("#btnHome").onclick = $("#taskChips").onclick = $("#folderPill").onclick = showHome;
-$("#btnContinue").onclick = async () => {
-  if (!anyTask()) return;
-  if (S.folder) await refreshFiles();
-  if (joinOn() && S.folder && !S.join) await loadJoins();
+$("#btnContinue").onclick = async () => {        // ▶ Start: into the steps, from the first one
+  if (!anyTask() || !S.folder) return;
+  await refreshFiles();
+  if (joinOn() && !S.single && !S.join) await loadJoins();
+  S.step = null;
   hideHome();
 };
 const RECIPES = {

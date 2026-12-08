@@ -551,3 +551,45 @@ button.tp { font: inherit; text-align: left; cursor: pointer; }
 .hm-grid .hm-chips { flex-wrap: nowrap; gap: 5px; }
 .hm-grid .hm-chip { padding: 0 8px; font-size: 12.5px; height: 30px; }
 .hm-grid .hm-chips > .muted { white-space: nowrap; }
+
+/* ============ Home as a pipeline: 1 files → 2 what to do → 3 where to save → Start */
+.hm.pipe { max-width: 1120px; padding: 18px 24px 110px; }
+.pipetitle { font-size: 22px; margin: 2px 2px 12px; letter-spacing: -.01em; }
+.pipetitle span { font-weight: 500; color: var(--muted); font-size: 15px; }
+.pstep { background: rgba(255,255,255,.86); border: 1px solid var(--line-soft); border-radius: 18px; padding: 14px 18px 16px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.ph { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.ph h2 { margin: 0; font-size: 18px; }
+.pn { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; display: inline-grid; place-items: center; font-size: 14px; align-self: center; flex: 0 0 auto; }
+.pfiles { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pleft .openbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.pleft .openbtns button { padding: 10px 6px; font-size: 14px; }
+.pleft #folderPath { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.pleft .rrow .rt small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 150px; }
+.pright { border: 1px solid var(--line); border-radius: 12px; background: #fff; min-height: 150px; padding: 10px 12px; }
+.hfempty { color: var(--muted); text-align: center; padding: 34px 10px; }
+.hfhead { font-size: 13.5px; margin-bottom: 6px; }
+.hfsub { font-size: 12.5px; color: #8a6d1a; background: #fff8e6; border-radius: 8px; padding: 4px 8px; margin-bottom: 6px; display: inline-block; }
+.hftable { max-height: 236px; overflow: auto; }
+.hftable table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.hftable th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; padding: 4px 6px; position: sticky; top: 0; background: #fff; border-bottom: 1px solid var(--line); }
+.hftable td { padding: 4px 6px; border-bottom: 1px solid #f0f2f5; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hftable td.nm { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+.hftable td.ic { width: 18px; }
+.hftable .r { text-align: right; }
+#pTasks .tasks.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#pTasks .tasks.six .task { min-height: 126px; padding: 12px 14px; }
+#pTasks .hm-chips { margin-top: 10px; }
+#pTasks .touchwrap { margin-top: 12px; }
+.saverow { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.saveic { font-size: 20px; }
+.savepath { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.savepath small { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#homeOutNote { margin: 6px 2px 0; }
+.startbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; display: flex; align-items: center; gap: 16px; justify-content: center;
+  padding: 12px 24px; background: rgba(255,255,255,.94); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(20,30,50,.07); backdrop-filter: blur(6px); }
+.home.hidden .startbar { display: none; }
+.sbtext { font-size: 14px; color: #374151; max-width: 760px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.startbar .go { min-width: 150px; }
+.startbar .go:disabled { opacity: .45; }
+.hm.pipe .hm-foot { margin-top: 8px; }
+@media (max-width: 900px) { .pfiles { grid-template-columns: 1fr; } }

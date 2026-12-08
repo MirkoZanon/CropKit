@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.0 – Home as a pipeline
+- Home now reads top to bottom: **① Choose your files → ② What do you want to do? → ③ Where to save → ▶ Start**
+  (the Start bar stays at the bottom of the window and says what will happen, e.g. “12 files → Crop · Frame rate →
+  saved in processed”).
+- **①** After choosing a folder or one file, its files are listed right away with what matters: size in pixels,
+  frame rate, duration, video format and file size (and the total). Subfolders can be included from there.
+- **③** The results folder is shown before you start, with **Change…** and **Use the default**.
+- The results folder is now called **processed** (was “cropped” – CropKit does much more than cropping). Earlier
+  “cropped” folders are left as they are.
+
 ## 1.15.0
 - **Work on just one file**: “🎞 One file…” on Home (or paste the path of a video/picture). CropKit then shows only that
   file in every step – “Just this file: … · Show the whole folder”. Results go to the usual results folder next to it.

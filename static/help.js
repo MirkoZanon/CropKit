@@ -90,7 +90,7 @@ window.INFO = {
   settings: `<p>One card for each thing you chose on the Home screen, with its main setting. Details are under
     <b>More options</b>. Everything is remembered for next time.</p>
     <p>Technical options (speed, overwriting) are in <b>⚙ Settings</b>.</p>`,
-  output_dir: `<p>Folder for the new files. Leave it <b>empty</b> to use a folder called <code>cropped</code> inside the folder you opened.</p>
+  output_dir: `<p>Folder for the new files. Leave it <b>empty</b> to use a folder called <code>processed</code> next to your files.</p>
     <p>New files keep the original name (only the extension may change). The original files are never modified.</p>`,
   size_box: `<p>The picture (or the cropped area) is scaled to <b>fit inside</b> this box, keeping its proportions:
     e.g. 3840 × 2160 in a 1280 × 720 box becomes 1280 × 720, a 2000 × 2000 crop becomes 720 × 720.</p>
@@ -174,7 +174,7 @@ window.HELP = [
         </ol></li>
     </ol>
     <p><b>Files done before?</b> At the review step CropKit lists them (when and how they were made) and asks: skip them, process
-    them again and replace the results, or save everything in a new folder (e.g. <code>cropped_2</code>).</p>
+    them again and replace the results, or save everything in a new folder (e.g. <code>processed_2</code>).</p>
     <p>Click the <b>CropKit logo</b> (top left) to go back Home and change what to do or the folder.</p>
     <p class="tip">Your originals are never changed. Areas you draw are saved in <code>rois.json</code> next to your files, so you can
     stop and continue later, or process the same files again with other settings.</p>
@@ -265,7 +265,7 @@ window.HELP = [
     <b>Start CropKit in the background when I log in</b> to have it always ready.</p>`],
   ["Settings", `
     <table>
-      <tr><td><b>Output folder</b></td><td>Empty = <code>cropped</code> inside the opened folder. Same file names; extension may change.</td></tr>
+      <tr><td><b>Output folder</b></td><td>Empty = <code>processed</code> next to your files. Same file names; extension may change.</td></tr>
       <tr><td><b>Resize: fit inside a box</b></td><td>Scaled to fit in W × H, keeping proportions (optionally enlarging small ones).</td></tr>
       <tr><td><b>Resize: exact size</b></td><td>Exactly W × H: add borders, fill (cut edges) or stretch.</td></tr>
       <tr><td><b>Resize: percentage</b></td><td>50 % = half width and height.</td></tr>

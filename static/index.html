@@ -25,12 +25,34 @@
 
 <!-- ======================================================================= home -->
 <section id="home" class="home">
-  <div class="hm">
-   <div class="hm-grid">
-    <section class="hm-hero">
-      <h1>What do you want to do?</h1>
-      <p class="hm-sub">Pick one or more – CropKit does them together, in one go.
-        <span class="info" data-help="order">i</span></p>
+  <div class="hm pipe">
+    <h1 class="pipetitle">CropKit <span>– prepare videos and pictures in three steps</span></h1>
+
+    <!-- 1 · files -->
+    <section class="pstep" id="pFiles">
+      <div class="ph"><span class="pn">1</span><h2>Choose your files</h2>
+        <span class="muted small">a whole folder, or just one video or picture – your originals are never changed</span></div>
+      <div class="pfiles">
+        <div class="pleft">
+          <div class="openbtns">
+            <button id="btnOpenFolder" class="primary">📁 A folder…</button>
+            <button id="btnOpenFile" class="primary">🎞 One file…</button>
+          </div>
+          <input id="folderPath" type="text" placeholder="…or paste a path, then Enter" spellcheck="false">
+          <div class="recenth small muted">Recent</div>
+          <div id="recentList" class="recent"></div>
+        </div>
+        <div class="pright" id="homeFiles">
+          <div class="hfempty">No files chosen yet.<br><span class="small">Choose a folder or a file on the left – they will be listed
+            here with their size, frame rate and duration.</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 · what to do -->
+    <section class="pstep" id="pTasks">
+      <div class="ph"><span class="pn">2</span><h2>What do you want to do?</h2>
+        <span class="muted small">pick one or more – CropKit does them together, in one go <span class="info" data-help="order">i</span></span></div>
       <div class="tasks six">
         <button class="task" data-task="join">
           <span class="tcheck"></span><span class="ticon">🔗</span>
@@ -70,23 +92,20 @@
         <div class="touchhead">What will change in your files <span class="muted small">– blue = changed, grey = stays as the original · click a box for details</span></div>
         <div class="touch" id="homeTouch"></div>
       </div>
-    </section>
+        </section>
 
-    <aside class="hm-card hm-side">
-      <div class="hm-h"><h2><span class="hm-ic">📁</span>Then choose your files</h2></div>
-      <p class="muted small" style="margin:0 0 10px">A whole folder, or just one video or picture. Your originals are never changed.</p>
-      <div class="openbtns">
-        <button id="btnOpenFolder" class="primary">📁 A folder…</button>
-        <button id="btnOpenFile" class="primary">🎞 One file…</button>
+    <!-- 3 · where to save -->
+    <section class="pstep" id="pSave">
+      <div class="ph"><span class="pn">3</span><h2>Where to save the results</h2>
+        <span class="muted small">new files only – nothing is overwritten unless you say so</span></div>
+      <div class="saverow">
+        <span class="saveic">💾</span>
+        <div class="savepath"><b id="homeOutName">–</b><small id="homeOutPath">choose your files first</small></div>
+        <button id="btnHomeOut">Change…</button>
+        <button id="btnHomeOutDef" class="ghost">Use the default</button>
       </div>
-      <input id="folderPath" type="text" placeholder="…or paste a path, then Enter" spellcheck="false">
-      <div id="continueRow" class="continue hidden">
-        <button id="btnContinue" class="go big">Continue →</button>
-      </div>
-      <div class="recenth small muted">Recent</div>
-      <div id="recentList" class="recent"></div>
-    </aside>
-   </div>
+      <p class="small muted" id="homeOutNote">By default a folder called <b>processed</b> is made next to your files.</p>
+    </section>
 
     <div class="hm-foot">
       <span id="footVersion">CropKit</span>
@@ -96,6 +115,12 @@
       <span class="spacer"></span>
       <button class="linklike" id="btnQuit">Quit CropKit</button>
     </div>
+  </div>
+
+  <!-- always in view: start -->
+  <div class="startbar">
+    <div class="sbtext" id="startText">Choose your files and what to do.</div>
+    <button id="btnContinue" class="go big" disabled>▶ Start</button>
   </div>
 </section>
 
@@ -470,7 +495,7 @@
           <div class="rangelabels small muted"><span>best quality, bigger files</span><span>smaller files, softer</span></div>
           </div>
           <label class="chk row"><input type="checkbox" id="s_audio"> Keep the sound of videos</label>
-          <button id="btnUseDefaultOut" class="linklike small">Use the default folder (“cropped” inside your folder)</button>
+          <button id="btnUseDefaultOut" class="linklike small">Use the default folder (“processed” next to your files)</button>
         </details>
       </section>
     </div>

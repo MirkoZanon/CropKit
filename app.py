@@ -45,7 +45,7 @@ DEFAULTS = {
     "subfolders": False,          # also take the videos/images of the subfolders
     "subfolder_layout": "flat",   # their results: "flat" = all in one folder (day1_G12.mp4) | "mirror" = same subfolders     # cut in time: each window its own video ("separate") or all windows in one ("together")
     "output_dir": "",               # "" -> <input folder>/<output_subfolder>
-    "output_subfolder": "cropped",
+    "output_subfolder": "processed",   # results folder next to your files (CropKit does much more than cropping)
     "resize_mode": "fit",           # "fit" inside out_w x out_h | "exact" out_w x out_h | "percent"
     "out_w": 720, "out_h": 720,
     "percent": 50,
@@ -92,6 +92,8 @@ def load_settings() -> dict:
     except Exception:
         pass
     s["tasks"] = {**DEFAULTS["tasks"], **(s.get("tasks") or {})}
+    if s.get("output_subfolder") == "cropped":          # name of versions before 1.16
+        s["output_subfolder"] = "processed"
     return s
 
 
@@ -458,7 +460,7 @@ def quit_app():
 
 # ============================================================================ routes: folder & files
 def next_free_dir(path: Path) -> Path:
-    """cropped -> cropped_2, cropped_3 … (the first one that doesn't exist yet)."""
+    """processed -> processed_2, processed_3 … (the first one that doesn't exist yet)."""
     path = Path(path)
     if not path.exists():
         return path
@@ -572,6 +574,27 @@ def open_folder():
     n_sub, n_dirs = (0, 0) if single else media.count_in_subfolders(folder, exclude=[out_dir])
     return jsonify(path=str(folder), files=files, output_dir=str(out_dir), next_free_output=str(next_free_dir(out_dir)),
                    recent=SETTINGS["recent_folders"], in_subfolders=n_sub, subfolder_count=n_dirs, single=single)
+
+
+@app.post("/api/files-info")
+def files_info():
+    """Body: {folder, names} -> {name: {kind, size, fps, duration, codec, bytes}} – for the list on Home.
+    Read in parallel (each video needs a quick look by ffmpeg); results are cached."""
+    from concurrent.futures import ThreadPoolExecutor
+    d = request.get_json(force=True) or {}
+    folder = _folder(d.get("folder"))
+    def one(n):
+        try:
+            f = _file(folder, n)
+            i = media.media_info(f)
+            return n, dict(kind=i.get("kind"), size=i.get("size"), fps=i.get("fps"), duration=i.get("duration"),
+                           codec=i.get("codec"), audio=i.get("audio"), bytes=f.stat().st_size,
+                           parts=len(f.parts) if isinstance(f, media.Joined) else 1)
+        except Exception as exc:  # noqa: BLE001
+            return n, dict(error=str(exc)[:200])
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        out = dict(ex.map(one, (d.get("names") or [])[:200]))
+    return jsonify(out)
 
 
 @app.get("/api/info")
