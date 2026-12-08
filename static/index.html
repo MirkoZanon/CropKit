@@ -179,6 +179,17 @@
           <option value="new">not done yet</option>
         </select>
       </div>
+      <div id="subBox" class="subbox hidden">
+        <label class="chk"><input type="checkbox" id="chkSub"> <span id="subTxt">Include subfolders</span>
+          <span class="info" data-help="subfolders">i</span></label>
+        <div class="sublayout" id="subLayout">
+          <span class="small muted">Results:</span>
+          <div class="seg small">
+            <label><input type="radio" name="subfolder_layout" value="flat"><span id="subFlatTxt">All in one folder</span></label>
+            <label><input type="radio" name="subfolder_layout" value="mirror"><span>Same subfolders as the originals</span></label>
+          </div>
+        </div>
+      </div>
       <div id="doneNote" class="note hidden"></div>
       <div class="filetable" id="fileTable"></div>
     </div>

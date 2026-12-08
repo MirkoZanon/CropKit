@@ -419,6 +419,13 @@ async function openFolder(path) {
   try {
     const d = await api("/api/folder", { path });
     S.folder = d.path; S.files = d.files; S.outputDir = d.output_dir; S.nextFree = d.next_free_output;
+    S.inSub = d.in_subfolders || 0; S.subDirs = d.subfolder_count || 0; S.filter = "all";
+    if (!S.files.length && S.inSub && !S.settings.subfolders) {   // nothing directly in the folder: look inside
+      await saveSettings({ subfolders: true });
+      const d2 = await api("/api/folder", { path });
+      S.files = d2.files;
+      toast(`No files directly in this folder – including its ${S.subDirs} subfolder${S.subDirs === 1 ? "" : "s"} (${S.inSub} files).`, false, 6000);
+    }
     $("#folderName").textContent = baseName(d.path); $("#folderPill").title = d.path + " – change folder (Home)";
     S.checked = new Set(S.files.map((f) => f.name));
     S.allowMissing = false; S.step = stepList()[0]; S.lastRun = null; S.lastResult = null; S.join = null;
@@ -438,6 +445,7 @@ async function refreshFiles() {
   if (!S.folder) return;
   try {
     const d = await api("/api/folder", { path: S.folder });
+    S.inSub = d.in_subfolders || 0; S.subDirs = d.subfolder_count || 0;
     const byName = Object.fromEntries(d.files.map((f) => [f.name, f]));
     const same = d.files.length === S.files.length && S.files.every((f) => byName[f.name]);
     if (!same) {          // joined videos added/removed or Join switched on/off: new list, keep the choices made
@@ -466,10 +474,35 @@ $("#btnOpenFolder").onclick = async () => {
 $("#folderPath").addEventListener("keydown", (e) => { if (e.key === "Enter") openFolder(e.target.value.trim()); });
 
 const selectedFiles = () => S.files.filter((f) => S.checked.has(f.name));
+const dirOf = (f) => { const n = f.name, k = n.lastIndexOf("/"); return k < 0 ? "" : n.slice(0, k); };
 function visibleFiles() {
   return S.files.map((f, i) => [f, i]).filter(([f]) => S.filter === "all" || S.filter === f.kind ||
-    (S.filter === "done" && f.done) || (S.filter === "new" && !f.done));
+    (S.filter === "done" && f.done) || (S.filter === "new" && !f.done) ||
+    (S.filter.startsWith("dir:") && dirOf(f) === S.filter.slice(4)));
 }
+// names with their subfolder in grey: "day1/ G12.MP4"
+const nameHtml = (f) => { const d = dirOf(f), n = dname(f); return d && n.startsWith(d + "/") ? `<span class="dirp">${esc(d)}/</span>${esc(n.slice(d.length + 1))}` : esc(n); };
+function renderSubBox() {
+  const on = !!S.settings.subfolders, box = $("#subBox");
+  box.classList.toggle("hidden", !S.folder || (!S.inSub && !on));
+  $("#chkSub").checked = on;
+  $("#subTxt").innerHTML = S.inSub ? `Include subfolders – <b>${S.inSub} more file${S.inSub === 1 ? "" : "s"}</b> in ${S.subDirs} subfolder${S.subDirs === 1 ? "" : "s"}`
+    : "Include subfolders";
+  if (on) $("#subTxt").innerHTML = `Include subfolders <span class="muted small">(${S.subDirs} subfolder${S.subDirs === 1 ? "" : "s"})</span>`;
+  $("#subLayout").classList.toggle("hidden", !on);
+  $(`input[name=subfolder_layout][value=${S.settings.subfolder_layout || "flat"}]`).checked = true;
+  const ex = S.files.find((f) => dirOf(f));
+  $("#subFlatTxt").textContent = ex ? `All in one folder (${(ex.outputs && S.settings.subfolder_layout !== "mirror" ? ex.outputs[0] : dirOf(ex).replace(/\//g, "_") + "_…")})` : "All in one folder";
+  // the filter gets one entry per subfolder
+  const dirs = [...new Set(S.files.map(dirOf))].sort();
+  const sel = $("#fileFilter");
+  sel.querySelectorAll("option[data-dir]").forEach((o) => o.remove());
+  if (on && dirs.length > 1) dirs.forEach((d) => { const o = document.createElement("option"); o.value = "dir:" + d; o.dataset.dir = 1; o.textContent = "📁 " + (d || "(main folder)"); sel.appendChild(o); });
+  if (![...sel.options].some((o) => o.value === S.filter)) S.filter = "all";
+  sel.value = S.filter;
+}
+$("#chkSub").onchange = async (e) => { await saveSettings({ subfolders: e.target.checked }); renderFiles(); };
+$$("input[name=subfolder_layout]").forEach((r) => (r.onchange = async () => { await saveSettings({ subfolder_layout: r.value }); renderFiles(); }));
 function renderFiles() {
   // step 1: which files
   $("#fileTable").innerHTML = visibleFiles().map(([f, i]) => {
@@ -477,7 +510,7 @@ function renderFiles() {
     return `<div class="frow ${on ? "" : "off"}" data-i="${i}">
       <input type="checkbox" ${on ? "checked" : ""} title="Use this file">
       <span>${ficon(f)}</span>
-      <span class="fn" title="${esc(f.parts ? f.parts.join(" + ") : f.name)}">${esc(dname(f))}</span>
+      <span class="fn" title="${esc(f.parts ? f.parts.join(" + ") : f.name)}">${nameHtml(f)}${dirOf(f) && f.output ? `<span class="outn"> → ${esc(f.output)}</span>` : ""}</span>
       <span class="badges">${f.roi && cropOn() ? `<span class="badge roi">area drawn</span>` : ""}${f.done ? `<span class="badge prev" title="${esc(f.output || "")}">done before · ${esc(f.done_info || "")}</span>` : ""}</span>
       <span class="fs">${fmtBytes(f.bytes)}</span></div>`;
   }).join("") || '<p class="muted">No files match.</p>';
@@ -487,7 +520,9 @@ function renderFiles() {
     renderFiles(); renderRunSummary();
   }));
   const sel = selectedFiles(), done = S.files.filter((f) => f.done);
-  $("#fileSummary").textContent = S.folder ? `${S.files.length} file${S.files.length === 1 ? "" : "s"} in “${baseName(S.folder)}” · ${sel.length} selected` : "No folder open";
+  const ndirs = new Set(S.files.map(dirOf)).size;
+  $("#fileSummary").textContent = S.folder ? `${S.files.length} file${S.files.length === 1 ? "" : "s"} in “${baseName(S.folder)}”` +
+    (S.settings.subfolders && ndirs > 1 ? ` and its subfolders (${ndirs} folders)` : "") + ` · ${sel.length} selected` : "No folder open";
   $("#chkAll").checked = S.files.length > 0 && S.files.every((f) => S.checked.has(f.name));
   $("#doneNote").classList.toggle("hidden", !done.length);
   $("#doneNote").innerHTML = done.length ? `<b>${done.length} of these file${done.length === 1 ? " has" : "s have"} been processed before</b>
@@ -503,6 +538,7 @@ function renderFiles() {
   $$("#fileList li").forEach((li) => (li.onclick = () => openFile(+li.dataset.i)));
   const drawn = sel.filter((f) => f.roi).length;
   $("#drawSummary").textContent = sel.length ? `${drawn} of ${sel.length} drawn` : "";
+  renderSubBox();
   updateStepHint(); updateNav();
 }
 $("#chkAll").onchange = (e) => {
@@ -1236,7 +1272,9 @@ function renderReview() {
   if (t.resize) lines.push(["⤡", s.resize_mode === "percent" ? `Resize to ${s.percent} %` : s.resize_mode === "exact" ? `Resize to exactly ${s.out_w} × ${s.out_h} px` : `Resize to fit in ${s.out_w} × ${s.out_h} px`,
     "shrinking: area averaging · enlarging: bicubic" + (s.resize_mode === "exact" ? ` · ${({ pad: "borders added", fill: "edges cut", stretch: "stretched" })[s.exact_fit]}` : "")]);
   const fmt = onlyJoin() ? "same format as the parts (no re-encoding)" : s.background === "transparent" ? (s.transparent_video_format === "mov" ? "videos .mov (ProRes)" : "videos .webm") : `videos MP4 (H.264, quality ${s.crf})`;
-  lines.push(["💾", `Save to “${esc(baseName(S.outputDir))}”`, `${fmt}${ni ? ` · images ${s.image_format === "same" ? "same type" : s.image_format.toUpperCase()}` : ""}${nv && s.audio ? " · sound kept" : ""}`]);
+  const fromSub = use.some((f) => dirOf(f));
+  lines.push(["💾", `Save to “${esc(baseName(S.outputDir))}”` + (fromSub ? (s.subfolder_layout === "mirror" ? " – in the same subfolders" : " – all in this one folder") : ""),
+    (fromSub && s.subfolder_layout !== "mirror" ? "files from subfolders get the subfolder in their name (day1/G12 → day1_G12) · " : "") + `${fmt}${ni ? ` · images ${s.image_format === "same" ? "same type" : s.image_format.toUpperCase()}` : ""}${nv && s.audio ? " · sound kept" : ""}`]);
   $("#review").innerHTML = lines.map(([ic, b, sm], i) => `<div class="rline"><span class="rn">${i ? i : ic}</span><div><b>${b}</b><small>${sm}</small></div></div>`).join("");
   // files that already have a result
   const prev = use.filter((f) => f.done);

@@ -74,13 +74,14 @@ class Joined:
     """A recording that was split into several files, used as ONE video (parts played one after the other).
     Behaves enough like a Path for the rest of CropKit: .name, .stem, .suffix, .parent, .stat()."""
 
-    def __init__(self, name: str, parts):
+    def __init__(self, name: str, parts, sub: str = ""):
         self.parts = [Path(p) for p in parts]
         self.label = name
         self.stem = name
         self.suffix = JOIN_SUFFIX
         self.name = name + JOIN_SUFFIX
         self.parent = self.parts[0].parent
+        self.key = (sub.strip("/") + "/" if sub.strip("/") else "") + self.name   # 'day1/G12_joined.join'
 
     def __str__(self):
         return "join:" + "|".join(str(p) for p in self.parts)
@@ -89,10 +90,10 @@ class Joined:
         st = [p.stat() for p in self.parts]
         return SimpleNamespace(st_mtime=max(x.st_mtime for x in st), st_size=sum(x.st_size for x in st))
 
-    def concat_list(self, folder: Path) -> Path:
+    def concat_list(self, folder: Path, tag: str | None = None) -> Path:
         """ffmpeg concat-demuxer list of the parts, in order."""
         folder.mkdir(parents=True, exist_ok=True)
-        f = folder / f"_join_{self.stem}.txt"
+        f = folder / f"_join_{tag or self.stem}.txt"
         f.write_text("".join("file '" + str(p.resolve()).replace("'", "'\\''") + "'\n" for p in self.parts))
         return f
 
@@ -126,7 +127,7 @@ def _parse_time(s):
         return None
 
 
-def suggest_joins(videos) -> list[dict]:
+def suggest_joins(videos, folder=None) -> list[dict]:
     """Guess which videos are parts of one split recording. Returns [{name, parts: [file names in order], why}].
     Only parts with the same size and frame rate are grouped; plain numbered names (mouse1, mouse2…) are only grouped
     when the recordings follow each other in time (to avoid joining different animals or sessions)."""
@@ -136,9 +137,9 @@ def suggest_joins(videos) -> list[dict]:
     for v, (base, order, strong) in names:
         if v.stem.lower().rstrip(" _.-") in strong_bases:   # "clip" next to "clip_suite": clip is part 1
             base, order, strong = v.stem, 1, True
-        groups.setdefault((base.lower().rstrip(" _.-"), v.suffix.lower()), []).append((order, v, strong, base))
+        groups.setdefault((str(v.parent), base.lower().rstrip(" _.-"), v.suffix.lower()), []).append((order, v, strong, base))
     out = []
-    for (key, _), items in groups.items():
+    for (_, key, _), items in groups.items():
         if len(items) < 2 or not any(o or st for o, _, st, _ in items):
             continue
         items.sort(key=lambda x: (x[0], x[1].name.lower()))
@@ -162,7 +163,8 @@ def suggest_joins(videos) -> list[dict]:
         elif not strong:
             continue
         base = items[0][3].rstrip(" _.-") or items[0][1].stem
-        out.append({"name": f"{base}_joined", "parts": [v.name for _, v, _, _ in items], "why": why})
+        out.append({"name": f"{base}_joined", "parts": [rel_key(folder, v) if folder else v.name for _, v, _, _ in items],
+                    "why": why})
     return out
 
 
@@ -205,12 +207,65 @@ def media_kind(path) -> str | None:
     return None
 
 
-def list_media(folder) -> list[Path]:
+def _is_media_file(p: Path) -> bool:
+    return (p.is_file() and not p.name.startswith(".") and bool(media_kind(p))
+            and not any(s in p.name for s in OUTPUT_SUFFIX_IGNORE))
+
+
+def _skip_dir(d: Path, exclude) -> bool:
+    """Folders never searched: hidden/private ones, CropKit's own result folders (they contain processing_params.json,
+    or are the chosen output folder) and the notebook's DLC_ready."""
+    if d.name.startswith((".", "_")) or d.name in ("DLC_ready", "__pycache__", "node_modules"):
+        return True
+    if (d / "processing_params.json").exists():
+        return True
+    try:
+        rd = d.resolve()
+        return any(rd == Path(e).resolve() for e in exclude)
+    except OSError:
+        return True
+
+
+def list_media(folder, recursive=False, exclude=(), max_depth=6) -> list[Path]:
+    """Videos and images of the folder; recursive: also those in its subfolders (not in result folders)."""
     folder = Path(folder)
-    return sorted([p for p in folder.iterdir()
-                   if p.is_file() and not p.name.startswith(".") and media_kind(p)
-                   and not any(s in p.name for s in OUTPUT_SUFFIX_IGNORE)],
-                  key=lambda p: p.name.lower())
+    out = []
+    def walk(d: Path, depth: int):
+        try:
+            entries = sorted(d.iterdir(), key=lambda p: p.name.lower())
+        except OSError:
+            return
+        for p in entries:
+            if p.is_dir():
+                if recursive and depth < max_depth and not p.is_symlink() and not _skip_dir(p, exclude):
+                    walk(p, depth + 1)
+            elif _is_media_file(p):
+                out.append(p)
+    walk(folder, 0)
+    return sorted(out, key=lambda p: rel_key(folder, p).lower())
+
+
+def rel_key(folder, p) -> str:
+    """The name CropKit uses for a file: its path inside the chosen folder ('G12.MP4' or 'day1/G12.MP4')."""
+    if isinstance(p, Joined):
+        return p.key
+    try:
+        return Path(p).relative_to(folder).as_posix()
+    except ValueError:
+        return Path(p).name
+
+
+def count_in_subfolders(folder, exclude=()) -> tuple[int, int]:
+    """(media files in subfolders, number of subfolders with media) – to offer 'Include subfolders'."""
+    folder = Path(folder)
+    files = [p for p in list_media(folder, recursive=True, exclude=exclude) if p.parent != folder]
+    return len(files), len({p.parent for p in files})
+
+
+def flat_stem(key: str) -> str:
+    """'day1/mouse 3/G12.MP4' -> 'day1_mouse 3_G12' (results of all subfolders in one folder, no name clashes)."""
+    k = Path(key)
+    return "_".join([*k.parent.parts, k.stem]) if k.parent.parts else k.stem
 
 
 _INFO_CACHE: dict = {}
@@ -816,15 +871,16 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
     work_dir.mkdir(parents=True, exist_ok=True)
     info = media_info(src)
     dur = info["duration"] or 0
-    mask = None if copy else make_video_mask(roi, size, work_dir / f"_mask_{src.stem}.png", background)
+    tag = Path(dst).stem                    # unique per result (two "G12" in different subfolders don't clash)
+    mask = None if copy else make_video_mask(roi, size, work_dir / f"_mask_{tag}.png", background)
     ext = Path(dst).suffix.lower()
     tmp = Path(dst).with_name(Path(dst).stem + ".partial" + ext)
-    log_path = Path(log_path or work_dir / (src.stem + ".log"))
+    log_path = Path(log_path or work_dir / (tag + ".log"))
     log_path.write_text("")
     keep_audio = audio and info.get("audio")
     out_fps = fps if (fps and (not info["fps"] or fps < info["fps"])) else None
     joined = isinstance(src, Joined)
-    src_args = ["-f", "concat", "-safe", "0", "-i", str(src.concat_list(work_dir))] if joined else ["-i", str(src)]
+    src_args = ["-f", "concat", "-safe", "0", "-i", str(src.concat_list(work_dir, tag))] if joined else ["-i", str(src)]
     # cut in time: one window = seek straight to it (accurate to the frame, because the video is re-encoded);
     # several windows joined into one video = keep only the frames inside them (select), sound likewise
     windows = clean_windows(windows, dur or None) if windows else None

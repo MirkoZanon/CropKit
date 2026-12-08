@@ -10,6 +10,8 @@ It runs **on your own computer** (Mac, Windows or Linux). The browser is only it
 
 - A **Home screen** where you pick what to do (Join / Cut in time / Crop / Resize / Frame rate / Convert & adjust) or a ready-made recipe.
 - **Cut in time**: keep only the time windows you mark (frame-exact) – each as its own video or all in one.
+- **Subfolders**: include the videos of all subfolders (one per day / animal…) and save all results in one folder
+  (`day1/G12.MP4 → day1_G12.mp4`) or in the same subfolders.
 - **Convert & adjust**: MOV, AVI, MKV, HEVC… → MP4 (H.264); brightness, contrast, midtones (gamma), colour, black & white,
   with a before/after preview.
 - **Join split videos**: a recording that stopped and restarted (GoPro chapters `GX01…`/`GX02…`, `clip` + `clip_suite`,

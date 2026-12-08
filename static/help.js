@@ -1,5 +1,13 @@
 /* Texts for the (i) bubbles and the Help window. */
 window.INFO = {
+  subfolders: `<p>When the folder you open has subfolders (e.g. one per day or per animal), CropKit can take the videos and
+    images inside them too. They are listed with their subfolder in grey; the filter lets you show one subfolder at a time.</p>
+    <p><b>All in one folder</b>: every result goes to the same results folder, with the subfolder in its name so nothing is
+    overwritten: <code>day1/G12.MP4 → day1_G12.mp4</code>, <code>day2/G12.MP4 → day2_G12.mp4</code>.<br>
+    <b>Same subfolders as the originals</b>: <code>results/day1/G12.mp4</code>, <code>results/day2/G12.mp4</code>.</p>
+    <p>Result folders of earlier runs (they contain processing_params.json), the results folder itself and hidden
+    folders are never searched. Areas, time windows and joins are saved in the folder you opened, by subfolder path;
+    split recordings are joined only within the same subfolder.</p>`,
   task_trim: `<p>Keep only the parts of a video you need – e.g. the 10 minutes of the test inside a long recording, or
     several trials. In its own step you scrub through each video and mark <b>⟦ Start</b> and <b>End ⟧</b> of one or more
     time windows.</p><p>Each window becomes its own video, or all the windows of a video are put together in one. Cutting is

@@ -40,7 +40,9 @@ DEFAULT_PORT = 5056
 
 DEFAULTS = {
     "tasks": {"join": False, "trim": False, "crop": True, "resize": True, "fps": True, "adjust": False},  # Home screen
-    "trim_mode": "separate",     # cut in time: each window its own video ("separate") or all windows in one ("together")
+    "trim_mode": "separate",
+    "subfolders": False,          # also take the videos/images of the subfolders
+    "subfolder_layout": "flat",   # their results: "flat" = all in one folder (day1_G12.mp4) | "mirror" = same subfolders     # cut in time: each window its own video ("separate") or all windows in one ("together")
     "output_dir": "",               # "" -> <input folder>/<output_subfolder>
     "output_subfolder": "cropped",
     "resize_mode": "fit",           # "fit" inside out_w x out_h | "exact" out_w x out_h | "percent"
@@ -124,12 +126,13 @@ def clean_settings(new: dict, old: dict) -> dict:
     num("jpeg_quality", 10, 100); num("crf", 0, 51); num("parallel", 1, 8); num("preview_n", 5, 200)
     choice("resize_mode", ("fit", "exact", "percent")); choice("exact_fit", ("pad", "fill", "stretch"))
     choice("scale_mode", ("fit", "same_scale")); choice("trim_mode", ("separate", "together"))
+    choice("subfolder_layout", ("flat", "mirror"))
     if isinstance(new.get("tasks"), dict):
         s["tasks"] = {k: bool(new["tasks"].get(k, s["tasks"].get(k))) for k in ("join", "trim", "crop", "resize", "fps", "adjust")}
     choice("transparent_video_format", ("mov", "webm")); choice("image_format", ("same", "png", "jpg", "webp", "tif"))
     choice("preset", ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"))
     choice("no_roi", ("skip", "full")); choice("default_shape", media.SHAPES)
-    for k in ("uniform", "audio", "hwaccel", "overwrite", "update_check", "update_auto", "allow_upscale", "same_area", "grayscale"):
+    for k in ("uniform", "audio", "hwaccel", "overwrite", "update_check", "update_auto", "allow_upscale", "same_area", "grayscale", "subfolders"):
         flag(k)
     if "background" in new:
         bg = str(new["background"]).strip()
@@ -163,9 +166,22 @@ def _folder(arg) -> Path:
     return p
 
 
+def media_files(folder: Path, s=None, recursive=None) -> list[Path]:
+    """The videos/images CropKit works on: the folder, and its subfolders when "Include subfolders" is on
+    (never the result folder itself or older result folders)."""
+    s = s or SETTINGS
+    rec = s.get("subfolders") if recursive is None else recursive
+    return media.list_media(folder, recursive=rec, exclude=[output_dir_for(folder, s)])
+
+
+def K(folder: Path, p) -> str:
+    """File key used everywhere (rois.json, cuts.json, joins.json, the page): path inside the chosen folder."""
+    return media.rel_key(folder, p)
+
+
 def _groups(folder: Path) -> list[dict]:
     """Saved joined-video groups whose parts all still exist (at least 2 parts)."""
-    names = {p.name for p in media.list_media(folder)}
+    names = {K(folder, p) for p in media_files(folder)}
     out = []
     for g in media.load_joins(folder):
         parts = [n for n in g.get("parts", []) if n in names]
@@ -175,7 +191,9 @@ def _groups(folder: Path) -> list[dict]:
 
 
 def _joined(folder: Path, g: dict) -> "media.Joined":
-    return media.Joined(g["name"], [folder / n for n in g["parts"]])
+    subs = {str(Path(n).parent.as_posix()) for n in g["parts"]}
+    sub = subs.pop() if len(subs) == 1 else ""
+    return media.Joined(g["name"], [folder / n for n in g["parts"]], sub="" if sub == "." else sub)
 
 
 def only_join(s=None) -> bool:
@@ -187,13 +205,13 @@ def sources(folder: Path, s=None) -> dict:
     """What the steps work on, by name: the files of the folder, where (when Join is on) the parts of each
     joined video are replaced by one joined video '<name>.join'. With only Join on: just the joined videos."""
     s = s or SETTINGS
-    files = {p.name: p for p in media.list_media(folder)}
+    files = {K(folder, p): p for p in media_files(folder, s)}
     if not s["tasks"].get("join"):
         return files
     joined, used = {}, set()
     for g in _groups(folder):
         j = _joined(folder, g)
-        joined[j.name] = j
+        joined[j.key] = j
         used.update(g["parts"])
     if only_join(s):
         return joined
@@ -206,11 +224,17 @@ def _file(folder, name):
     if str(name or "").endswith(media.JOIN_SUFFIX):
         folder = _folder(folder)
         for g in _groups(folder):
-            if g["name"] + media.JOIN_SUFFIX == name:
-                return _joined(folder, g)
+            j = _joined(folder, g)
+            if j.key == name or j.name == name:
+                return j
         raise FileNotFoundError(f"Joined video not found: {name}")
-    f = _folder(folder) / name
-    if not f.is_file() or f.parent.resolve() != _folder(folder).resolve():
+    base = _folder(folder).resolve()
+    f = _folder(folder) / str(name or "")
+    try:
+        inside = f.resolve().relative_to(base)            # never outside the chosen folder
+    except ValueError:
+        inside = None
+    if inside is None or ".." in Path(str(name)).parts or not f.is_file():
         raise FileNotFoundError(f"File not found: {name}")
     return f
 
@@ -432,17 +456,34 @@ def _describe_run(r: dict) -> str:
     return " · ".join(p for p in parts if p)
 
 
-def outputs_for(p, kind, s, cuts: dict, copy=False) -> list:
+def out_stems(srcs: dict, s) -> dict:
+    """{key: result name without extension}. Files of subfolders: all in one folder with the subfolder in the name
+    (day1/G12.MP4 -> day1_G12) or the same subfolders (day1/G12); a clash gets _2, _3…"""
+    out, used = {}, set()
+    for key, p in srcs.items():
+        k = key[: -len(media.JOIN_SUFFIX)] if key.endswith(media.JOIN_SUFFIX) else str(Path(key).with_suffix("").as_posix())
+        stem = k if s.get("subfolder_layout") == "mirror" else media.flat_stem(k + ".x")
+        base, n = stem, 2
+        while stem.lower() in used:
+            stem = f"{base}_{n}"; n += 1
+        used.add(stem.lower())
+        out[key] = stem
+    return out
+
+
+def outputs_for(p, kind, s, cuts: dict, copy=False, key=None, stem=None) -> list:
     """[(output name, time windows or None, label)] – one per result. Cut in time on: one result per window
     ("separate") or one result with all windows ("together"); videos without windows stay whole."""
     ext = media.output_ext(kind, p, s, copy=copy)
-    wins = cuts.get(p.name) if (s["tasks"].get("trim") and kind == "video") else None
+    key = key or p.name
+    stem = stem or p.stem
+    wins = cuts.get(key) if (s["tasks"].get("trim") and kind == "video") else None
     if not wins:
-        return [(p.stem + ext, None, "")]
+        return [(stem + ext, None, "")]
     if s.get("trim_mode") == "together" and len(wins) > 1:
         lab = " + ".join(f"{media.time_label(a)}–{media.time_label(b)}" for a, b in wins)
-        return [(p.stem + "_cut" + ext, wins, lab)]
-    return [(p.stem + media.window_suffix(w) + ext, [w], f"{media.time_label(w[0])}–{media.time_label(w[1])}") for w in wins]
+        return [(stem + "_cut" + ext, wins, lab)]
+    return [(stem + media.window_suffix(w) + ext, [w], f"{media.time_label(w[0])}–{media.time_label(w[1])}") for w in wins]
 
 
 def file_list(folder: Path):
@@ -452,18 +493,21 @@ def file_list(folder: Path):
     files = []
     copy = only_join()
     cuts = media.load_cuts(folder)
-    for p in sources(folder).values():
+    srcs = sources(folder)
+    stems = out_stems(srcs, SETTINGS)
+    for key, p in srcs.items():
         kind = media.media_kind(p)
-        outs = [o for o, _, _ in outputs_for(p, kind, SETTINGS, cuts, copy)]
+        outs = [o for o, _, _ in outputs_for(p, kind, SETTINGS, cuts, copy, key, stems[key])]
         out = out_dir / outs[0]
         done = all((out_dir / o).exists() for o in outs)
-        f = dict(name=p.name, kind=kind, bytes=p.stat().st_size, roi=rois.get(p.name), done=done,
-                 output=out.name if len(outs) == 1 else f"{len(outs)} videos ({outs[0]}…)", outputs=outs,
-                 cuts=cuts.get(p.name) or [],
-                 done_info=(_describe_run(runs.get(p.name)) or
+        f = dict(name=key, kind=kind, bytes=p.stat().st_size, roi=rois.get(key), done=done,
+                 output=outs[0] if len(outs) == 1 else f"{len(outs)} videos ({outs[0]}…)", outputs=outs,
+                 cuts=cuts.get(key) or [],
+                 done_info=(_describe_run(runs.get(key)) or
                             time.strftime("%Y-%m-%d %H:%M", time.localtime(out.stat().st_mtime))) if done else "")
         if isinstance(p, media.Joined):
-            f.update(label=p.label, parts=[q.name for q in p.parts], problems=media.media_info(p)["problems"])
+            f.update(label=(key[: -len(p.name)] + p.label), parts=[K(folder, q) for q in p.parts],
+                     problems=media.media_info(p)["problems"])
         files.append(f)
     return files, rois
 
@@ -478,8 +522,9 @@ def open_folder():
         SETTINGS["recent_folders"] = rec[:8]
         save_settings(SETTINGS)
     out_dir = output_dir_for(folder, SETTINGS)
+    n_sub, n_dirs = media.count_in_subfolders(folder, exclude=[out_dir])
     return jsonify(path=str(folder), files=files, output_dir=str(out_dir), next_free_output=str(next_free_dir(out_dir)),
-                   recent=SETTINGS["recent_folders"])
+                   recent=SETTINGS["recent_folders"], in_subfolders=n_sub, subfolder_count=n_dirs)
 
 
 @app.get("/api/info")
@@ -530,7 +575,7 @@ def adjust_preview():
     t = float(request.args.get("t", 0) or 0)
     w = min(int(request.args.get("w", 520) or 520), 1600)
     im = media.grab_frame(f, t, fast=True).convert("RGB")
-    roi = media.load_rois(folder).get(f.name) if SETTINGS["tasks"].get("crop") else None
+    roi = media.load_rois(folder).get(K(folder, f)) if SETTINGS["tasks"].get("crop") else None
     if roi and roi.get("shape") != "full":
         x0, y0, cw, ch = media.crop_box(roi)
         im = im.crop((x0, y0, x0 + cw, y0 + ch))
@@ -561,7 +606,7 @@ def set_cuts():
     f = _file(folder, d.get("name"))
     wins = media.clean_windows(d.get("windows"), media.media_info(f).get("duration"))
     cuts = media.load_cuts(folder)
-    cuts[f.name] = wins
+    cuts[K(folder, f)] = wins
     media.save_cuts(folder, cuts)
     return jsonify(windows=wins)
 
@@ -583,16 +628,16 @@ def copy_cuts():
             continue
         if media.media_kind(f) != "video":
             continue
-        cuts[f.name] = media.clean_windows(wins, media.media_info(f).get("duration"))
-        done.append(f.name)
+        cuts[K(folder, f)] = media.clean_windows(wins, media.media_info(f).get("duration"))
+        done.append(K(folder, f))
     media.save_cuts(folder, cuts)
     return jsonify(copied=done, cuts=cuts)
 
 
 # ============================================================================ routes: joined videos
-def _video_row(p: Path) -> dict:
+def _video_row(folder: Path, p: Path) -> dict:
     i = media.media_info(p)
-    return dict(name=p.name, duration=i.get("duration"), size=i.get("size"), fps=i.get("fps"), codec=i.get("codec"),
+    return dict(name=K(folder, p), duration=i.get("duration"), size=i.get("size"), fps=i.get("fps"), codec=i.get("codec"),
                 audio=i.get("audio"), created=i.get("created"), bytes=p.stat().st_size)
 
 
@@ -600,19 +645,19 @@ def _video_row(p: Path) -> dict:
 def get_joins():
     """Videos of the folder, the saved groups and suggested groups (split recordings)."""
     folder = _folder(request.args.get("folder"))
-    vids = [p for p in media.list_media(folder) if media.media_kind(p) == "video"]
+    vids = [p for p in media_files(folder) if media.media_kind(p) == "video"]
     rows, bad = [], []
     for p in vids:
         try:
-            rows.append(_video_row(p))
+            rows.append(_video_row(folder, p))
         except Exception:  # noqa: BLE001
-            bad.append(p.name)
+            bad.append(K(folder, p))
     ok = [folder / r["name"] for r in rows]
     groups = _groups(folder)
     for g in groups:
         g["problems"] = media.joined_problems([media.media_info(folder / n) for n in g["parts"]])
     return jsonify(videos=rows, unreadable=bad, groups=groups, saved=(folder / "joins.json").exists(),
-                   suggestions=media.suggest_joins(ok))
+                   suggestions=media.suggest_joins(ok, folder))
 
 
 @app.post("/api/joins")
@@ -620,7 +665,7 @@ def set_joins():
     """Body: {folder, groups: [{name, parts}]} -> saved in <folder>/joins.json."""
     d = request.get_json(force=True) or {}
     folder = _folder(d.get("folder"))
-    vids = {p.name for p in media.list_media(folder) if media.media_kind(p) == "video"}
+    vids = {K(folder, p) for p in media_files(folder) if media.media_kind(p) == "video"}
     clean, seen, used = [], set(), set()
     for g in d.get("groups") or []:
         name = re.sub(r'[\\/:*?"<>|]+', "_", str(g.get("name") or "").strip()).strip(". ")
@@ -648,12 +693,13 @@ def set_roi():
     """Body: {folder, name, shape, points} -> computed ROI saved in <folder>/rois.json.
     shape null -> ROI removed."""
     d = request.get_json(force=True) or {}
-    f = _file(d.get("folder"), d.get("name"))
-    folder = f.parent
+    folder = _folder(d.get("folder"))
+    f = _file(folder, d.get("name"))
+    key = K(folder, f)
     with _ROI_LOCK:
         rois = media.load_rois(folder)
         if not d.get("shape"):
-            rois.pop(f.name, None)
+            rois.pop(key, None)
             roi = None
         else:
             W, H = media.media_info(f)["size"]
@@ -662,7 +708,7 @@ def set_roi():
                 raise ValueError("Not enough points for this shape.")
             if d["shape"] != "full":
                 roi["points"] = [[round(float(x), 2), round(float(y), 2)] for x, y in d["points"]]
-            rois[f.name] = roi
+            rois[key] = roi
         media.save_rois(folder, rois)
     return jsonify(roi=roi)
 
@@ -671,26 +717,27 @@ def set_roi():
 def copy_roi():
     """Copy one file's ROI to other files. Body: {folder, name, targets: "missing"|"all", names: [optional subset]}"""
     d = request.get_json(force=True) or {}
-    f = _file(d.get("folder"), d.get("name"))
-    folder = f.parent
+    folder = _folder(d.get("folder"))
+    f = _file(folder, d.get("name"))
+    fk = K(folder, f)
     with _ROI_LOCK:
         rois = media.load_rois(folder)
-        src = rois.get(f.name)
+        src = rois.get(fk)
         if not src:
             raise ValueError("This file has no saved ROI yet.")
         copied, skipped = [], []
         only = set(d["names"]) if isinstance(d.get("names"), list) else None
-        for p in sources(folder).values():
-            if p.name == f.name or (only is not None and p.name not in only) or (d.get("targets") != "all" and p.name in rois):
+        for pk, p in sources(folder).items():
+            if pk == fk or (only is not None and pk not in only) or (d.get("targets") != "all" and pk in rois):
                 continue
             try:
                 W, H = media.media_info(p)["size"]
             except Exception:
-                skipped.append(p.name); continue
+                skipped.append(pk); continue
             if (W, H) != (src["W"], src["H"]):
-                skipped.append(p.name); continue
-            rois[p.name] = dict(src)
-            copied.append(p.name)
+                skipped.append(pk); continue
+            rois[pk] = dict(src)
+            copied.append(pk)
         media.save_rois(folder, rois)
     return jsonify(copied=copied, skipped=skipped)
 
@@ -738,6 +785,8 @@ def _run_job(job, s, folder: Path, out_dir: Path):
     _job_update(job, status="running", started=time.time(), text="starting")
     src = _file(folder, job["name"])
     dst = out_dir / job["output"]
+    dst.parent.mkdir(parents=True, exist_ok=True)      # "same subfolders" layout
+    tag = Path(job["output"]).with_suffix("").as_posix().replace("/", "_")
     try:
         if job["kind"] == "image":
             media.process_image(src, dst, job["roi"], tuple(job["size"]), job["canvas"], s["background"],
@@ -749,7 +798,7 @@ def _run_job(job, s, folder: Path, out_dir: Path):
         ok, mode, err = media.process_video(
             src, dst, job["roi"], tuple(job["size"]), job["canvas"], job["fps"], s["background"],
             s["crf"], s["preset"], s["hwaccel"], s["audio"], work_dir=out_dir / "_logs",
-            log_path=out_dir / "_logs" / (src.stem + ".log"), progress=prog, cancel=RUN.cancel, procs=RUN.procs,
+            log_path=out_dir / "_logs" / (tag + ".log"), progress=prog, cancel=RUN.cancel, procs=RUN.procs,
             post=job["post"], copy=job.get("copy", False), adjust=adjust_of(s), windows=job.get("windows"))
         if ok:
             _job_update(job, status="done", progress=1.0, text=f"done · {mode}", finished=time.time())
@@ -869,18 +918,19 @@ def process():
     out_dir.mkdir(parents=True, exist_ok=True)
     jobs = []
     cuts = media.load_cuts(folder)
+    stems = out_stems(all_files, s)
     for n, roi in plan_rois.items():
         src = all_files[n]
         kind = media.media_kind(src)
         pl = plan.get(n) or dict(size=(0, 0), post=None, canvas=None)
-        outs = outputs_for(src, kind, s, cuts, copy)
+        outs = outputs_for(src, kind, s, cuts, copy, n, stems[n])
         for output, wins, wlabel in outs:
             job = dict(id=uuid.uuid4().hex[:8], name=n, kind=kind, output=output, roi=roi, size=list(pl["size"]),
                        post=list(pl["post"]) if pl["post"] else None, canvas=list(pl["canvas"]) if pl["canvas"] else None,
                        fps=fps if kind == "video" else None, status="queued", progress=0.0, text="waiting", copy=copy,
                        windows=wins, key=n if len(outs) == 1 else f"{n} [{wlabel}]")
             if isinstance(src, media.Joined):
-                job.update(label=src.label, parts=[dict(name=p["name"], part_start_s=p["start"], duration_s=p["duration"])
+                job.update(label=src.key[: -len(media.JOIN_SUFFIX)], parts=[dict(name=p["name"], part_start_s=p["start"], duration_s=p["duration"])
                                                    for p in media.media_info(src)["parts"]])
             if wins:
                 job["label"] = f"{job.get('label') or n} · {wlabel}"

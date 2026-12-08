@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12.0
+- **Videos in subfolders**: when the folder you open has subfolders (one per day, per animal…), the Files step offers
+  **Include subfolders** and shows how many files they contain. A folder with nothing directly inside but videos in its
+  subfolders includes them automatically.
+  - Files are listed with their subfolder in grey; the filter shows one subfolder at a time.
+  - **Results all in one folder** (default): the subfolder goes into the name so nothing is overwritten –
+    `day1/G12.MP4 → day1_G12.mp4`, `day2/G12.MP4 → day2_G12.mp4`. Or **the same subfolders as the originals**.
+  - Every tool works on them (areas, time windows, joins – split recordings are joined within their subfolder).
+    Areas, windows and groups are saved in the folder you opened, by subfolder path.
+  - Result folders of earlier runs and hidden folders are never searched.
+
 ## 1.11.2
 - **Updating on Windows**: no more bare “Permission denied”.
   - Read-only app files (left by some unzip tools) and left-overs of an interrupted update are handled.
