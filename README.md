@@ -179,6 +179,11 @@ In the output folder:
 
 ## 7. Troubleshooting
 
+- **Windows: “Permission denied” when updating**: Windows doesn't let Python change the CropKit folder. Usually the
+  folder is in *Program Files* (move it to `C:\Users\<you>\CropKit`), or Windows Security → Ransomware protection →
+  *Controlled folder access* is on (allow `python.exe`/`pythonw.exe`, or move the folder out of Documents/Desktop), or an
+  antivirus/OneDrive is busy with a file (try again in a minute). Since 1.11.2 the message names the file. You can always
+  download the newest zip from GitHub and unzip it over the old folder (your settings and areas are kept).
 - **Windows: “Actual environment location may have moved due to redirects, links or junctions” and nothing happens**
   (CropKit before 1.9.1): the CropKit folder was in OneDrive, a linked folder, still inside the .zip, or Python came from the
   Microsoft Store. Get the current version – start.bat now sets things up in `%USERPROFILE%\.cropkit\venv` and shows

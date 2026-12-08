@@ -239,20 +239,60 @@ def backup(backup_dir: Path, version: str, folder: Path = APP_DIR) -> Path:
     return path
 
 
+def _perm_help(path) -> str:
+    """Plain explanation for a 'Permission denied' while updating (nearly always Windows)."""
+    where = f" ({path})" if path else ""
+    if os.name != "nt":
+        return (f"{APP_NAME} isn't allowed to change its own files{where}. Check that your user owns the "
+                f"{APP_NAME} folder, or download the new version and unzip it over the old folder.")
+    return (f"Windows didn't let {APP_NAME} change its own files{where}. The usual reasons: "
+            f"① the {APP_NAME} folder is in “Program Files” or another protected place – move it to your user "
+            f"folder, e.g. C:\\Users\\<you>\\{APP_NAME}; "
+            "② Windows Security → Ransomware protection → “Controlled folder access” blocks Python in Documents/Desktop – "
+            "allow python.exe and pythonw.exe there, or move the folder; "
+            "③ an antivirus or OneDrive is busy with the file – wait a minute and try again. "
+            f"You can also download the new version from GitHub and unzip it over the old {APP_NAME} folder.")
+
+
+def check_writable(folder: Path = APP_DIR):
+    """Fail early, with an explanation, when the app folder can't be changed."""
+    probe = folder / f".{APP_NAME.lower()}-write-test"
+    try:
+        probe.write_text("ok")
+        probe.unlink()
+    except PermissionError as exc:
+        raise UpdateError(_perm_help(folder)) from exc
+    except OSError:
+        pass
+
+
+def _make_writable(p: Path):
+    """Windows refuses to replace read-only files (e.g. unpacked from some zip tools): clear the flag."""
+    try:
+        if p.exists() and not os.access(p, os.W_OK):
+            os.chmod(p, stat.S_IREAD | stat.S_IWRITE)
+    except OSError:
+        pass
+
+
 def _digest(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
 def _replace(tmp: Path, dest: Path, tries: int = 25):
     """os.replace, patient on Windows (an antivirus may lock a just-written file for a moment)."""
+    _make_writable(dest)
     for i in range(tries):
         try:
             os.replace(tmp, dest)
             return
         except PermissionError:
             if i == tries - 1:
-                raise UpdateError(f"Windows didn't let {APP_NAME} replace {dest.name} (the file is in use – "
-                                  "maybe by an antivirus scan). Try again in a minute.")
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                raise UpdateError(_perm_help(dest))
             time.sleep(0.4)
 
 
@@ -266,7 +306,11 @@ def _replace_files(src: Path, dst: Path) -> list[str]:
             continue
         d.parent.mkdir(parents=True, exist_ok=True)
         tmp = d.with_name(d.name + ".cropkit-tmp")
-        shutil.copyfile(s, tmp)
+        _make_writable(tmp)                 # a left-over from an earlier, interrupted update
+        try:
+            shutil.copyfile(s, tmp)
+        except PermissionError as exc:
+            raise UpdateError(_perm_help(d.parent)) from exc
         if rel.suffix in (".command", ".sh") or rel.name == "app.py":
             tmp.chmod(0o755)
         _replace(tmp, d)
@@ -293,7 +337,11 @@ def _install_requirements(folder: Path, before: bytes | None) -> str:
 def install_zip(data: bytes, backup_dir: Path, *, folder: Path = APP_DIR, allow_same=False) -> dict:
     current = read_version(folder)
     req_before = (folder / "requirements.txt").read_bytes() if (folder / "requirements.txt").exists() else None
-    with tempfile.TemporaryDirectory(prefix="cropkit-update-") as tmp:
+    check_writable(folder)
+    # own temporary folder, removed without complaining: on Windows an antivirus often still holds a just-unpacked
+    # file, and the automatic clean-up of TemporaryDirectory then fails with "Permission denied" AFTER the update
+    tmp = tempfile.mkdtemp(prefix="cropkit-update-")
+    try:
         _progress("unpack")
         src = _extract(data, Path(tmp))
         new = read_version(src)
@@ -302,6 +350,8 @@ def install_zip(data: bytes, backup_dir: Path, *, folder: Path = APP_DIR, allow_
         _progress("backup")
         bk = backup(backup_dir, current, folder)
         changed = _replace_files(src, folder)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     warn = _install_requirements(folder, req_before)
     return {"installed": new, "previous": current, "changed": changed, "backup": str(bk), "warning": warn}
 
@@ -318,6 +368,13 @@ def install_git(backup_dir: Path, folder: Path = APP_DIR) -> dict:
     r = subprocess.run(["git", "pull", "--ff-only"], cwd=folder, capture_output=True, text=True, env=env, timeout=180)
     if r.returncode != 0:
         msg = (r.stderr or r.stdout or "").strip()
+        if "publickey" in msg or "could not read from remote" in msg.lower():
+            raise UpdateError("git couldn't reach GitHub (“Permission denied (publickey)”): this copy was downloaded "
+                              "with an SSH address and no SSH key is set up on this computer. Update it with GitHub "
+                              "Desktop (Fetch → Pull), or switch it to the https address: "
+                              "git remote set-url origin https://github.com/" + (config(folder).get("repo") or "") + ".git")
+        if "Permission denied" in msg or "unable to unlink" in msg or "Access is denied" in msg:
+            raise UpdateError("git couldn't change the files: " + _perm_help(folder))
         if "local changes" in msg or "would be overwritten" in msg or "diverg" in msg or "not possible to fast-forward" in msg:
             msg = ("this copy has its own changes. Commit or discard them (e.g. in VS Code → Source Control), "
                    "then try again.")
@@ -329,11 +386,14 @@ def install_git(backup_dir: Path, folder: Path = APP_DIR) -> dict:
 
 def install(info: dict, backup_dir: Path) -> dict:
     """Install the version described by check()."""
-    if info.get("git"):
-        return install_git(backup_dir)
-    if not info.get("download"):
-        raise UpdateError("Nothing to download – check for updates first.")
-    return install_zip(download(info["download"]), backup_dir)
+    try:
+        if info.get("git"):
+            return install_git(backup_dir)
+        if not info.get("download"):
+            raise UpdateError("Nothing to download – check for updates first.")
+        return install_zip(download(info["download"]), backup_dir)
+    except PermissionError as exc:               # anything not caught above: say which file and what to do
+        raise UpdateError(_perm_help(getattr(exc, "filename", None) or APP_DIR)) from exc
 
 
 # --------------------------------------------------------------------------- restart

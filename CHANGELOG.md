@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.2
+- **Updating on Windows**: no more bare “Permission denied”.
+  - Read-only app files (left by some unzip tools) and left-overs of an interrupted update are handled.
+  - The temporary download folder is removed without failing when an antivirus still holds a file (this error used
+    to appear even though the files were already updated).
+  - When Windows really blocks the change, CropKit says which file and why: folder in “Program Files”, Windows
+    Security “Controlled folder access”, or an antivirus/OneDrive busy with the file – with what to do.
+  - Git copies: a clear message for “Permission denied (publickey)” (SSH address without key).
+
 ## 1.11.1
 - **Cut in time is now frame-exact in every case** (checked frame by frame at 30 and 59.94 fps): the start frame you
   mark is always the first frame kept and the end frame is never included – also for one-frame windows, windows at the
