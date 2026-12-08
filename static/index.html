@@ -33,31 +33,31 @@
       <div class="timetasks">
       <button class="task jointask" data-task="join">
         <span class="tcheck"></span><span class="ticon">🔗</span>
-        <span class="jt"><b>Join split videos</b><small>A recording that stopped and restarted (GoPro chapters, “…_suite”,
-          part 1, 2…) becomes one video <span class="info" data-help="task_join">i</span></small></span>
+        <span class="jt"><b>Join split videos</b><small>Parts of one recording (GoPro chapters, “…_suite”, part 1, 2…) become one
+          video. <i>Pictures, size and frame rate untouched.</i> <span class="info" data-help="task_join">i</span></small></span>
       </button>
       <button class="task jointask" data-task="trim">
         <span class="tcheck"></span><span class="ticon">⏳</span>
-        <span class="jt"><b>Cut in time</b><small>Keep only the time windows you choose – each as its own video, or
-          together in one <span class="info" data-help="task_trim">i</span></small></span>
+        <span class="jt"><b>Cut in time</b><small>Keep only the time windows you choose – each as its own video, or together.
+          <i>Pictures untouched.</i> <span class="info" data-help="task_trim">i</span></small></span>
       </button>
       </div>
       <div class="tasks">
         <button class="task" data-task="crop">
           <span class="tcheck"></span><span class="ticon">✂️</span>
-          <b>Crop</b><small>Keep only an area – circle, rectangle or any shape</small>
+          <b>Crop</b><small>Keep only an area (circle, rectangle…), remove the rest.<i>No scaling.</i></small>
         </button>
         <button class="task" data-task="resize">
           <span class="tcheck"></span><span class="ticon">⤡</span>
-          <b>Resize</b><small>Make pictures smaller (or bigger)</small>
+          <b>Resize</b><small>Scale: fewer (or more) pixels, e.g. 4K → 720 px.<i>Nothing cut off.</i></small>
         </button>
         <button class="task" data-task="fps">
           <span class="tcheck"></span><span class="ticon">⏱</span>
-          <b>Frame rate</b><small>Videos: keep fewer frames per second</small>
+          <b>Frame rate</b><small>Keep fewer frames per second.<i>Same duration, frames unchanged.</i></small>
         </button>
         <button class="task" data-task="adjust">
           <span class="tcheck"></span><span class="ticon">🎨</span>
-          <b>Convert &amp; adjust</b><small>MOV, AVI… → MP4 · brightness, contrast, colours</small>
+          <b>Convert &amp; adjust</b><small>MOV, AVI… → MP4; brightness, contrast, colours.<i>Nothing moves.</i></small>
         </button>
       </div>
       <div class="hm-chips">
@@ -68,6 +68,10 @@
         <button class="hm-chip" data-recipe="mp4" title="MOV, AVI, HEVC… → MP4 (H.264), picture unchanged">🔁 Convert to MP4</button>
         <button class="hm-chip" data-recipe="fpsonly" title="10 fps, picture unchanged">⏱ Only frame rate</button>
         <button class="hm-chip" data-recipe="half" title="Images and videos at 50 %">🖼 Half size</button>
+      </div>
+      <div class="touchwrap">
+        <div class="touchhead">What will change in your files <span class="muted small">– blue = changed, grey = stays as the original</span></div>
+        <div class="touch" id="homeTouch"></div>
       </div>
     </section>
 
@@ -109,6 +113,7 @@
         <button id="btnJoinSuggest" title="Find split recordings again from names and recording times">✨ Suggest groups</button>
         <button id="btnJoinNew" class="primary">＋ New group</button>
       </div>
+      <div class="touchline" id="joinTouch"></div>
       <div id="joinNote" class="note hidden"></div>
       <div class="joinwrap">
         <div class="joingroups" id="joinGroups"></div>
@@ -135,6 +140,7 @@
             <div class="small muted" id="cutSub">Find the start, press <b>⟦ Start here</b>, find the end, press <b>End here ⟧</b>.
               Add as many windows as you like. Videos without windows stay whole.</div></div>
         </div>
+        <div class="touchline" id="cutTouch"></div>
         <div class="cutstage"><img id="cutImg" alt=""><div class="cutbusy hidden" id="cutBusy">…</div></div>
         <div class="timeline" id="timeline"><div class="tlwins" id="tlWins"></div><div class="tlpend hidden" id="tlPend"></div>
           <div class="tlhead" id="tlHead"></div></div>
@@ -267,6 +273,7 @@
     <div class="panecard wide settingspane">
       <div class="panetitle"><div><h2>Settings <span class="info" data-help="settings">i</span></h2>
         <p class="muted small" id="settingsSub"></p></div></div>
+    <div class="touch compact" id="setTouch"></div>
     <div class="cardgrid" id="cards">
       <section class="tcard" id="cardFps">
         <h3><span class="tci">⏱</span>Frame rate</h3>
@@ -290,10 +297,13 @@
         </fieldset>
         <fieldset id="fsFrame">
           <label class="lbl">Size of the result <span class="info" data-help="uniform">i</span></label>
-          <label class="radio"><input type="radio" name="frame" value="area"><span><b>Just the area</b>
-            <small>the smallest rectangle around it – each file as big as its own area</small></span></label>
-          <label class="radio"><input type="radio" name="frame" value="same"><span><b>Same frame for every file</b>
-            <small>area centred, borders around it – needed for DeepLabCut</small></span></label>
+          <div class="vopts two">
+            <label class="vopt"><input type="radio" name="frame" value="area"><svg viewBox="0 0 92 46" class="vsvg"><rect x="2" y="9" width="30" height="30" rx="2" class="pic"/><circle cx="17" cy="24" r="13" class="ar"/><rect x="44" y="3" width="42" height="40" rx="2" class="pic"/><circle cx="65" cy="23" r="18" class="ar"/></svg><b>Just the area</b>
+              <small>each result is the rectangle around its area – sizes can differ</small></label>
+            <label class="vopt"><input type="radio" name="frame" value="same"><svg viewBox="0 0 92 46" class="vsvg"><rect x="2" y="3" width="40" height="40" rx="2" class="bd"/><circle cx="22" cy="23" r="12" class="ar"/><rect x="50" y="3" width="40" height="40" rx="2" class="bd"/><circle cx="70" cy="23" r="18" class="ar"/></svg><b>Same canvas for all</b>
+              <small>equal width × height, area centred, borders added – for DeepLabCut</small></label>
+          </div>
+          <p class="small muted" id="frameScale"></p>
           <div class="small muted" id="frameNote"></div>
         </fieldset>
         <div class="how" id="howCrop"></div>
@@ -317,11 +327,16 @@
       </section>
 
       <section class="tcard" id="cardResize">
-        <h3><span class="tci">⤡</span>Resize</h3>
-        <div class="seg small full" id="resizeModes">
-          <label><input type="radio" name="resize_mode" value="fit"><span>Fit in box</span></label>
-          <label><input type="radio" name="resize_mode" value="exact"><span>Exact size</span></label>
-          <label><input type="radio" name="resize_mode" value="percent"><span>Percent</span></label>
+        <h3><span class="tci">⤡</span>Resize <span class="muted small">= scale the picture</span> <span class="info" data-help="resize_what">i</span></h3>
+        <p class="small lead">Changes <b>how many pixels</b> the picture has (e.g. 3840 × 2160 → 1280 × 720). Nothing is cut
+          off – the whole picture (or your area) is kept, just smaller or bigger.</p>
+        <div class="vopts three" id="resizeModes">
+          <label class="vopt"><input type="radio" name="resize_mode" value="fit"><svg viewBox="0 0 92 46" class="vsvg"><rect x="2" y="7" width="40" height="32" rx="2" class="pic"/><rect x="56" y="4" width="34" height="38" rx="1" class="box"/><rect x="56" y="11" width="34" height="24" rx="2" class="pic"/><path d="M44 23h9" class="arw"/></svg><b>Fit in a box</b>
+            <small>as big as possible inside W × H, shape kept</small></label>
+          <label class="vopt"><input type="radio" name="resize_mode" value="exact"><svg viewBox="0 0 92 46" class="vsvg"><rect x="2" y="7" width="40" height="32" rx="2" class="pic"/><rect x="56" y="4" width="34" height="38" rx="1" class="bd"/><rect x="56" y="11" width="34" height="24" rx="2" class="pic"/><path d="M44 23h9" class="arw"/></svg><b>Exact size</b>
+            <small>every result exactly W × H</small></label>
+          <label class="vopt"><input type="radio" name="resize_mode" value="percent"><svg viewBox="0 0 92 46" class="vsvg"><rect x="2" y="7" width="40" height="32" rx="2" class="pic"/><rect x="60" y="15" width="20" height="16" rx="2" class="pic"/><path d="M44 23h12" class="arw"/><text x="62" y="12" class="pt">50%</text></svg><b>Percent</b>
+            <small>width and height × a percentage</small></label>
         </div>
         <div class="boxopts">
           <label class="lbl" id="sizeLbl">Size</label>
@@ -428,6 +443,16 @@
     <div class="panecard wide">
       <div class="panetitle"><div><h2>Review &amp; process</h2>
         <p class="muted small">Check what will happen, then press Process.</p></div></div>
+      <div class="ba" id="baBox">
+        <div class="bahead"><b>Before → after</b> <span class="muted small">one of your files, made exactly as it will be</span>
+          <div class="spacer"></div><select id="baFile" title="Show another file"></select></div>
+        <div class="baimgs">
+          <figure><div class="baimg"><img id="baBefore" alt=""></div><figcaption id="baBcap">original</figcaption></figure>
+          <div class="baarrow">→</div>
+          <figure><div class="baimg"><img id="baAfter" alt=""></div><figcaption id="baAcap">result</figcaption></figure>
+        </div>
+        <table class="batab" id="baTab"></table>
+      </div>
       <div id="review" class="review"></div>
       <div id="existingBox" class="existing hidden"></div>
       <div class="runrow">

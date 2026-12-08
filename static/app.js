@@ -1249,6 +1249,7 @@ function planFiles() {
   return !s.tasks.crop || s.no_roi === "full" ? sel : sel.filter((f) => f.roi);
 }
 function renderReview() {
+  loadBA();
   const s = S.settings, t = s.tasks, use = planFiles();
   const nv = use.filter((f) => f.kind === "video").length, ni = use.length - nv;
   const lines = [], nj = use.filter((f) => f.parts).length;
@@ -1484,6 +1485,105 @@ function adjPreview() {
   $("#s_" + k).addEventListener("input", () => { adjLabels(); adjPreview(); }));
 $("#btnAdjReset").onclick = () => saveSettings({ brightness: 0, contrast: 1, gamma: 1, saturation: 1, grayscale: false });
 
+// ============================================================================ what changes – one table for the whole app
+// For every property of a file: which tool changes it and how; everything else stays exactly as the original.
+const PROPS = [
+  { k: "time", i: "⏳", n: "Duration", same: "same length, every moment kept" },
+  { k: "fps", i: "⏱", n: "Frame rate", same: "same frames per second" },
+  { k: "area", i: "✂️", n: "Picture area", same: "the whole picture" },
+  { k: "size", i: "📐", n: "Size in pixels", same: "original width × height" },
+  { k: "look", i: "🎨", n: "Brightness & colours", same: "as filmed" },
+  { k: "file", i: "💾", n: "File type & quality", same: "same file, copied bit for bit" },
+];
+function effects(s) {
+  const t = s.tasks || {}, e = {}, add = (k, txt, tool) => (e[k] = e[k] || []).push({ txt, tool });
+  const bg = s.background === "transparent" ? "transparent" : s.background;
+  if (t.join) add("time", "longer: the parts one after the other", "Join");
+  if (t.trim) add("time", "shorter: only the windows you keep", "Cut in time");
+  if (t.fps) add("fps", `${s.fps} fps: frames dropped, none blended – same duration`, "Frame rate");
+  if (t.crop) add("area", `only your area – outside ${bg}`, "Crop");
+  if (t.resize) {
+    const m = s.resize_mode;
+    add("size", m === "percent" ? `scaled to ${s.percent}%` : m === "exact" ? `scaled to exactly ${s.out_w} × ${s.out_h}`
+      : `scaled to fit ${s.out_w} × ${s.out_h}` + (s.uniform ? " (+ borders: all the same)" : ""), "Resize");
+  } else if (t.crop) add("size", s.uniform ? "same canvas for all (borders added) – not scaled" : "just the area's size – not scaled", "Crop");
+  if (t.adjust && adjText(s)) add("look", adjText(s), "Adjust");
+  if (!onlyJoinS(s) && anyTaskS(s)) add("file", `videos → MP4 (H.264), made once at quality ${s.crf}` +
+    (s.background === "transparent" && t.crop ? " (transparent: .mov/.webm)" : "") +
+    (s.image_format && s.image_format !== "same" ? ` · images → ${s.image_format.toUpperCase()}` : ""), t.adjust ? "Convert" : "saving");
+  return e;
+}
+const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+const anyTaskS = (s) => Object.values(s.tasks || {}).some(Boolean);
+const onlyJoinS = (s) => { const t = s.tasks || {}; return !!t.join && !(t.trim || t.crop || t.resize || t.fps || t.adjust); };
+function renderTouch(el, s) {
+  if (!el || !s) return;
+  const e = effects(s);
+  el.innerHTML = PROPS.map((p) => {
+    const x = e[p.k];
+    return `<div class="tp ${x ? "chg" : ""}" title="${x ? "Changed by " + x.map((y) => y.tool).join(" and ") : "Not touched"}">
+      <span class="ti">${p.i}</span><b>${p.n}</b><span>${x ? x.map((y) => esc(y.txt)).join("; ") : p.same}</span>
+      ${x ? `<em>${x.map((y) => y.tool).join(" + ")}</em>` : ""}</div>`;
+  }).join("");
+}
+function touchLine(el, changed, kept) {
+  if (el) el.innerHTML = `<b>Changes:</b> ${changed} &nbsp;·&nbsp; <b style="color:#6b7280">Not touched:</b> ${kept}`;
+}
+function renderAllTouch() {
+  const s = S.settings; if (!s) return;
+  renderTouch($("#homeTouch"), s); renderTouch($("#setTouch"), s);
+  touchLine($("#joinTouch"), "the length – the parts are played one after the other, nothing is lost or added at the joins",
+    onlyJoinS(s) ? "pictures, size, frame rate, quality – the video data is copied bit for bit"
+      : "the pictures themselves (the other tools you chose are applied afterwards)");
+  touchLine($("#cutTouch"), "the length – only the frames inside your windows are kept, exactly from the start frame to the end",
+    "the pictures, their size and the frame rate (the other tools you chose are applied afterwards)");
+}
+
+// ---------------------------------------------------------------------------- Review: before -> after of one file
+let baSeq = 0;
+async function loadBA(name) {
+  const box = $("#baBox"), sel = selectedFiles();
+  if (!S.folder || !sel.length) { box.classList.add("hidden"); return; }
+  const seq = ++baSeq;
+  let d;
+  try { d = await api("/api/predict", { folder: S.folder, names: sel.map((f) => f.name), name: name || $("#baFile").value || undefined }); }
+  catch (e) { box.classList.add("hidden"); return; }
+  if (seq !== baSeq) return;
+  box.classList.remove("hidden");
+  $("#baFile").innerHTML = d.names.map((n) => `<option value="${esc(n)}" ${n === d.name ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const b = d.before, a = d.after, s = S.settings, t = s.tasks, vid = b.kind === "video";
+  const img = (el, side) => { el.classList.add("loading"); el.onload = el.onerror = () => el.classList.remove("loading");
+    el.src = "/api/result-preview?" + qs({ token: d.token, side, w: 640 }); };
+  img($("#baBefore"), "before"); img($("#baAfter"), "after");
+  $("#baBcap").textContent = `original · ${b.w} × ${b.h}` + (vid ? ` · ${fmtN(b.fps)} fps · at ${fmtTime(d.t)}` : "");
+  $("#baAcap").textContent = `result · ${a.w} × ${a.h}` + (vid ? ` · ${fmtN(a.fps)} fps` : "");
+  const dur = (x) => fmtDur(x), rows = [];
+  const row = (label, before, after, by) => rows.push(`<tr class="${by ? "chg" : "same"}"><td>${label}</td><td>${before}</td>
+    <td class="after">${by ? after : "unchanged"}</td><td class="by">${by || ""}</td></tr>`);
+  if (vid) {
+    const n = a.durations.length, total = a.durations.reduce((x, y) => x + y, 0);
+    const byT = [b.parts > 1 ? "Join" : "", t.trim && Math.abs(total - b.duration) > 0.01 ? "Cut in time" : ""].filter(Boolean).join(" + ");
+    row("⏳ Duration", b.parts > 1 ? `${dur(b.duration)} in ${b.parts} separate parts` : dur(b.duration),
+      (n > 1 ? `${n} videos: ${a.durations.map(dur).join(", ")}` : dur(a.durations[0])) + (b.parts > 1 ? " – one continuous video" : ""), byT);
+    const r = b.fps / a.fps;
+    row("⏱ Frame rate", `${fmtN(b.fps)} fps`, `${fmtN(a.fps)} fps – ` + (Math.abs(r - Math.round(r)) < 0.02 ? `every ${ord(Math.round(r))} frame kept` : `about 1 frame in ${r.toFixed(1)} kept`) +
+      ", never blended", Math.abs(a.fps - b.fps) > 0.01 ? "Frame rate" : "");
+  }
+  row("✂️ Picture area", `whole picture`, `${a.area_shape} area, ${a.area[0]} × ${a.area[1]} px of it – outside ${s.background}`,
+    t.crop && a.area_shape !== "full" ? "Crop" : "");
+  const scaled = a.scaled[0] !== a.area[0] || a.scaled[1] !== a.area[1];
+  const notEnlarged = t.resize && !scaled && s.resize_mode === "fit" && !s.allow_upscale && (a.area[0] < s.out_w && a.area[1] < s.out_h);
+  row("📐 Size in pixels", `${b.w} × ${b.h}`, `${a.w} × ${a.h}` + (scaled ? ` (picture scaled ${a.area[0]} × ${a.area[1]} → ${a.scaled[0]} × ${a.scaled[1]})` : "") +
+    (notEnlarged ? ` (the area, ${a.area[0]} × ${a.area[1]}, is already smaller than the box – not enlarged)` : "") +
+    (a.canvas ? " – borders added to fill the canvas" : ""),
+    (a.w !== b.w || a.h !== b.h) ? (scaled || (a.canvas && t.resize) ? "Resize" : "Crop") : "");
+  row("🎨 Brightness & colours", "as filmed", adjText(s), t.adjust && adjText(s) ? "Adjust" : "");
+  row("💾 File", `.${b.ext}${vid ? " · " + b.codec + (b.audio ? " · sound" : "") : ""}`,
+    a.copy ? "" : `.${a.ext}${vid ? " · " + a.codec + (a.audio ? " · sound" : " · no sound") : ""} → ${a.results.map(esc).join(", ")}`, a.copy ? "" : (t.adjust ? "Convert" : "saving"));
+  $("#baTab").innerHTML = rows.join("");
+}
+$("#baFile").onchange = (e) => loadBA(e.target.value);
+
 // ============================================================================ home & tasks
 function renderChips() {
   const t = T(), names = { join: "Join", trim: "Cut in time", crop: "Crop", resize: "Resize", fps: "Frame rate", adjust: "Convert & adjust" };
@@ -1491,6 +1591,7 @@ function renderChips() {
     '<span class="chip off">nothing</span>';
 }
 function applyTasks() {
+  renderAllTouch();
   const t = T(), s = S.settings;
   document.body.classList.toggle("nocrop", !t.crop);
   $("#cardCrop").classList.toggle("hidden", !t.crop);
@@ -1505,6 +1606,8 @@ function applyTasks() {
   $("#uniformRow").classList.toggle("hidden", t.crop || !t.resize || exact);
   $("#uniformTxt").textContent = fit ? `Every result exactly ${s.out_w} × ${s.out_h} (borders added)` : "Every result the same size (of the biggest one)";
   $("#sizeLbl").textContent = exact ? "Size of every result" : fit && s.uniform ? "Frame size (every result)" : "Maximum size";
+  $("#frameScale").innerHTML = t.resize ? "Neither option scales the picture by itself – the scaling is done by <b>Resize</b> (below)."
+    : "Neither option scales the picture – pixels inside the area stay 1 : 1. To make pictures smaller or bigger, choose <b>Resize</b> on Home.";
   $("#frameNote").textContent = !t.crop || exact ? "" : s.uniform
     ? (fit ? `Every result is ${s.out_w} × ${s.out_h} px, the area centred.` : "Every result gets the size of the biggest area, the area centred.")
     : t.resize ? "Each result is just its area, shrunk to the size set in Resize – no borders, sizes can differ."
@@ -1523,6 +1626,7 @@ function applyTasks() {
   renderChips(); renderFiles(); renderRunSummary(); draw();
 }
 function renderHome() {
+  renderAllTouch();
   const t = T();
   $$(".task[data-task]").forEach((b) => b.classList.toggle("on", !!t[b.dataset.task]));
   const any = anyTask();

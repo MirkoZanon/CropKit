@@ -1,5 +1,11 @@
 /* Texts for the (i) bubbles and the Help window. */
 window.INFO = {
+  resize_what: `<p><b>Resize = scaling.</b> It changes how many pixels the picture has – e.g. a 3840 × 2160 GoPro frame
+    becomes 1280 × 720: the same scene, with fewer, bigger pixels (each new pixel is the average of the ones it covers).
+    Nothing is cut off and the shape is kept.</p>
+    <p>It is different from Crop's <i>Same canvas for all</i>, which only adds borders so that every result has the same
+    width × height, without scaling. Use both together for DeepLabCut: crop the arena, scale it to fit 720 × 720, and every
+    video gets the same 720 × 720 canvas.</p>`,
   subfolders: `<p>When the folder you open has subfolders (e.g. one per day or per animal), CropKit can take the videos and
     images inside them too. They are listed with their subfolder in grey; the filter lets you show one subfolder at a time.</p>
     <p><b>All in one folder</b>: every result goes to the same results folder, with the subfolder in its name so nothing is
@@ -89,7 +95,9 @@ window.INFO = {
   exact_fit: `<p><b>Add borders</b>: the whole picture is kept and centred; the empty sides get the background colour.</p>
     <p><b>Fill the frame</b>: the picture is enlarged until the frame is full; what sticks out is cut off.</p>
     <p><b>Stretch</b>: squeezed to the exact size – proportions change (circles become ovals).</p>`,
-  uniform: `<p><b>Just the area</b>: each result is the smallest rectangle around its area – no borders. Without Resize there
+  uniform: `<p><b>This is not scaling.</b> Crop never changes the size of the pixels: it only decides how big the picture
+    around your area is. Making pictures smaller or bigger is <b>Resize</b>.</p>
+    <p><b>Just the area</b>: each result is the smallest rectangle around its area – no borders. Without Resize there
     is no size to set: the area keeps its original pixels. With Resize the size you set is a <b>maximum</b>.</p>
     <p><b>Same frame for every file</b>: every result has exactly the same size; the area is centred and the rest is filled with
     the background colour. <b>Needed for DeepLabCut</b> and handy for comparing files. With Resize “fit in box” the frame is the

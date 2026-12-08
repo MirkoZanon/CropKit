@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import urllib.request
 import uuid
@@ -864,27 +865,10 @@ def _write_params(folder, out_dir, jobs, s):
     p.write_text(json.dumps(params, indent=2))
 
 
-@app.post("/api/process")
-def process():
-    d = request.get_json(force=True) or {}
-    folder = _folder(d.get("folder"))
-    if RUN.busy():
-        raise RuntimeError("Already processing – wait for it to finish or cancel it.")
-    s = dict(SETTINGS)
-    if s["background"] != "transparent":
-        media.parse_color(s["background"])
-    out_dir = output_dir_for(folder, s)
-    # files that already have a result: "skip" them, "replace" them, or put everything in a "new" folder
-    existing = d.get("existing", "replace" if s.get("overwrite") else "skip")
-    if existing == "new":
-        out_dir = next_free_dir(out_dir)
-    s["overwrite"] = existing == "replace"
-    if out_dir.resolve() == folder.resolve():
-        raise ValueError("The output folder must be different from the input folder.")
+def make_plan(folder: Path, s: dict, names=None) -> dict:
+    """What a run would make, shared by Process and the before/after preview: the files, their areas, and per file
+    the scaled size / centre cut / canvas (plan_outputs)."""
     tasks = s["tasks"]
-    if not any(tasks.values()):
-        raise ValueError("Choose at least one thing to do on the Home screen (join, crop, resize or frame rate).")
-    names = d.get("names")
     copy = only_join(s)
     rois = media.load_rois(folder) if tasks["crop"] else {}
     all_files = sources(folder, s)
@@ -914,6 +898,118 @@ def process():
     uniform = s["uniform"] and (tasks["crop"] or tasks["resize"])
     plan = {} if copy else media.plan_outputs(plan_rois, list(plan_rois),
                                               {**s, "resize": tasks["resize"], "uniform": uniform})
+    return dict(all_files=all_files, plan_rois=plan_rois, skipped=skipped, plan=plan, copy=copy, names=names)
+
+
+_PREVIEWS: dict = {}          # token -> what /api/result-preview has to draw
+
+
+@app.post("/api/predict")
+def predict():
+    """Before → after for one file of the planned run (same planning as Process). Body: {folder, names, name}"""
+    d = request.get_json(force=True) or {}
+    folder = _folder(d.get("folder"))
+    s = dict(SETTINGS)
+    t = s["tasks"]
+    P = make_plan(folder, s, d.get("names"))
+    name = d.get("name") if d.get("name") in P["plan_rois"] else next(iter(P["plan_rois"]))
+    src = P["all_files"][name]
+    info = media.media_info(src)
+    kind = info["kind"]
+    roi = P["plan_rois"][name]
+    pl = P["plan"].get(name) or {}
+    W, H = info["size"]
+    before = dict(kind=kind, w=W, h=H, fps=info.get("fps"), duration=info.get("duration"), codec=info.get("codec"),
+                  ext=(src.parts[0].suffix if isinstance(src, media.Joined) else src.suffix).lower().lstrip("."),
+                  audio=info.get("audio"), parts=len(src.parts) if isinstance(src, media.Joined) else 1)
+    cuts = media.load_cuts(folder)
+    stems = out_stems(P["all_files"], s)
+    outs = outputs_for(src, kind, s, cuts, P["copy"], name, stems[name])
+    if P["copy"]:
+        aw, ah = W, H
+    else:
+        size = pl.get("post") or pl.get("size") or (W, H)
+        aw, ah = pl.get("canvas") or size
+    fps_out = before["fps"]
+    if kind == "video" and t.get("fps") and s.get("fps") and (not fps_out or s["fps"] < fps_out):
+        fps_out = s["fps"]
+    durs = [sum(b - a for a, b in w) if w else before["duration"] for _, w, _ in outs]
+    x0, y0, cw, ch = media.crop_box(roi) if roi else (0, 0, W, H)
+    ext = Path(outs[0][0]).suffix.lstrip(".")
+    after = dict(kind=kind, w=aw, h=ah, scaled=list(pl.get("size") or (cw, ch)), area=[cw, ch],
+                 area_shape=(roi or {}).get("shape", "full"), canvas=bool(pl.get("canvas")), fps=fps_out,
+                 durations=durs, results=[o for o, _, _ in outs], ext=ext,
+                 codec=(before["codec"] if P["copy"] else ("prores" if ext == "mov" and s["background"] == "transparent"
+                        else "vp9" if ext == "webm" else "h264")) if kind == "video" else ext,
+                 audio=bool(before["audio"] and s.get("audio")), copy=P["copy"])
+    # picture: a frame (start of the first kept window, else a third into the video) made like the result
+    w0 = outs[0][1][0][0] if outs[0][1] else ((before["duration"] or 0) / 3 if kind == "video" else 0)
+    token = uuid.uuid4().hex[:12]
+    _PREVIEWS[token] = dict(folder=str(folder), name=name, t=w0, roi=roi, pl=pl, copy=P["copy"],
+                            adjust=adjust_of(s), background=s["background"])
+    while len(_PREVIEWS) > 40:
+        _PREVIEWS.pop(next(iter(_PREVIEWS)))
+    return jsonify(name=name, before=before, after=after, token=token, t=w0,
+                   names=list(P["plan_rois"]), skipped=P["skipped"])
+
+
+@app.get("/api/result-preview")
+def result_preview():
+    """?token&side=before|after – the original frame, or the same frame through crop, scale, adjust and borders."""
+    pv = _PREVIEWS.get(request.args.get("token", ""))
+    if not pv:
+        raise FileNotFoundError("Preview expired – reload the page.")
+    folder = Path(pv["folder"])
+    f = _file(folder, pv["name"])
+    im = media.grab_frame(f, max(pv["t"] - 0.001, 0)).convert("RGB")
+    if request.args.get("side") == "after" and not pv["copy"]:
+        pl = pv["pl"]
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "f.png", Path(tmp) / "r.png"
+            im.save(src)
+            media.process_image(src, dst, pv["roi"], tuple(pl.get("size")), pl.get("canvas"), pv["background"],
+                                95, post=pl.get("post"), adjust=pv["adjust"])
+            res = Image.open(dst)
+            res.load()
+        if res.mode in ("RGBA", "LA"):     # transparent outside: show it on a chequerboard
+            board = Image.new("RGB", res.size, (235, 235, 235))
+            sq = max(8, min(res.size) // 24)
+            for yy in range(0, res.height, sq):
+                for xx in range((yy // sq) % 2 * sq, res.width, 2 * sq):
+                    board.paste((205, 205, 205), (xx, yy, xx + sq, yy + sq))
+            board.paste(res, (0, 0), res)
+            res = board
+        im = res.convert("RGB")
+    w = int(request.args.get("w", 640) or 640)
+    if im.width > w:
+        im = im.resize((w, max(1, round(im.height * w / im.width))), Image.BOX)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=90)
+    return Response(buf.getvalue(), mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/process")
+def process():
+    d = request.get_json(force=True) or {}
+    folder = _folder(d.get("folder"))
+    if RUN.busy():
+        raise RuntimeError("Already processing – wait for it to finish or cancel it.")
+    s = dict(SETTINGS)
+    if s["background"] != "transparent":
+        media.parse_color(s["background"])
+    out_dir = output_dir_for(folder, s)
+    # files that already have a result: "skip" them, "replace" them, or put everything in a "new" folder
+    existing = d.get("existing", "replace" if s.get("overwrite") else "skip")
+    if existing == "new":
+        out_dir = next_free_dir(out_dir)
+    s["overwrite"] = existing == "replace"
+    if out_dir.resolve() == folder.resolve():
+        raise ValueError("The output folder must be different from the input folder.")
+    tasks = s["tasks"]
+    if not any(tasks.values()):
+        raise ValueError("Choose at least one thing to do on the Home screen (join, crop, resize or frame rate).")
+    P = make_plan(folder, s, d.get("names"))
+    all_files, plan_rois, skipped, plan, copy = P["all_files"], P["plan_rois"], P["skipped"], P["plan"], P["copy"]
     fps = (s["fps"] or None) if tasks["fps"] else None
     out_dir.mkdir(parents=True, exist_ok=True)
     jobs = []

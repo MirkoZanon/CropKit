@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.13.0 – clearer: what changes, and what doesn't
+- **“What will change in your files”** on Home and in Settings: six boxes – Duration, Frame rate, Picture area, Size in
+  pixels, Brightness & colours, File type – blue with the tool that changes it, grey when it stays as the original.
+- **Before → after** in Review: one of your files made exactly as it will be (real picture of the result) with a
+  table: what it was, what it becomes, and which tool did it. Pick any file to check.
+- Every tool says what it never touches: Join and Cut don't change pictures, size or frame rate; Crop doesn't scale;
+  Resize doesn't cut; Frame rate keeps the duration; Adjust moves nothing. The Join and Cut steps show it on top.
+- **Resize explained**: it is *scaling* (fewer or more pixels, nothing cut off) – with pictures for Fit in a box /
+  Exact size / Percent. Crop's size choice is shown with pictures too (“Just the area” / “Same canvas for all”) and says
+  it never scales.
+
 ## 1.12.0
 - **Videos in subfolders**: when the folder you open has subfolders (one per day, per animal…), the Files step offers
   **Include subfolders** and shows how many files they contain. A folder with nothing directly inside but videos in its
