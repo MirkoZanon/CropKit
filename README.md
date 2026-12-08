@@ -2,13 +2,15 @@
 
 <img src="static/icons/icon-512.png" width="96" align="right" alt="CropKit icon">
 
-**Join** split recordings, **crop**, **resize** and change the **frame rate** of **videos and images** – one of these, or any combination – and save
+**Join** split recordings, **crop**, **resize**, change the **frame rate**, **convert to MP4** and **adjust brightness / contrast** of **videos and images** – one of these, or any combination – and save
 them all in **one common format**: ready for tracking with [DeepLabCut](https://github.com/DeepLabCut/DeepLabCut),
 smaller files to share, or clean clips and pictures for a **presentation**.
 
 It runs **on your own computer** (Mac, Windows or Linux). The browser is only its window: nothing is uploaded anywhere.
 
-- A **Home screen** where you pick what to do (Join / Crop / Resize / Frame rate) or a ready-made recipe.
+- A **Home screen** where you pick what to do (Join / Crop / Resize / Frame rate / Convert & adjust) or a ready-made recipe.
+- **Convert & adjust**: MOV, AVI, MKV, HEVC… → MP4 (H.264); brightness, contrast, midtones (gamma), colour, black & white,
+  with a before/after preview.
 - **Join split videos**: a recording that stopped and restarted (GoPro chapters `GX01…`/`GX02…`, `clip` + `clip_suite`,
   `part1`/`part2`…) becomes one video. Groups are suggested from names and recording times. Join only = lossless copy.
 - Draw the area to keep: **circle**, **rectangle**, **square**, **polygon** (any shape) or the **whole frame**.
@@ -81,7 +83,7 @@ because it supports the hardware video decoder. Check in **Help → System check
 
 ## 3. How to use it
 
-1. **Home** – click what you want to do: **🔗 Join split videos**, **✂️ Crop**, **⤡ Resize**, **⏱ Frame rate** (any combination), or a recipe.
+1. **Home** – click what you want to do: **🔗 Join split videos**, **✂️ Crop**, **⤡ Resize**, **⏱ Frame rate**, **🎨 Convert & adjust** (any combination), or a recipe.
 2. **Choose your folder** (Open folder, or a recent folder). CropKit then guides you **one step at a time**
    (Back / Next at the bottom; click the CropKit logo to go back Home):
    **Join videos** (if you join) → **Files** (tick the files; *done before* = already processed) → **Draw areas** (if you crop) →
@@ -116,7 +118,7 @@ The areas you draw are saved in `rois.json` next to your files, so you can stop 
 or process the same files again with different settings.
 
 **Order of the steps.** Whatever you combine, CropKit works in one pass in this order:
-**join → drop frames → crop → resize → background / border → save** – frames first (every later step only touches the frames you
+**join → drop frames → crop → resize → adjust → background / border → save** – frames first (every later step only touches the frames you
 keep), crop before resize (exact area, no work on pixels that are thrown away), and the file is encoded only once.
 
 **Recipes:** *DeepLabCut* (crop arena, 720 × 720, 10 fps) · *Clip for slides* (crop, transparent outside) ·

@@ -57,11 +57,11 @@ const S = {
   view: { s: 1, ox: 0, oy: 0 }, polling: null,
 };
 
-const T = () => (S.settings && S.settings.tasks) || { join: false, crop: true, resize: true, fps: true };
+const T = () => (S.settings && S.settings.tasks) || { join: false, crop: true, resize: true, fps: true, adjust: false };
 const cropOn = () => !!T().crop;
 const joinOn = () => !!T().join;
-const anyTask = () => { const t = T(); return !!(t.join || t.crop || t.resize || t.fps); };
-const onlyJoin = () => { const t = T(); return !!t.join && !(t.crop || t.resize || t.fps); };
+const anyTask = () => { const t = T(); return !!(t.join || t.crop || t.resize || t.fps || t.adjust); };
+const onlyJoin = () => { const t = T(); return !!t.join && !(t.crop || t.resize || t.fps || t.adjust); };
 // joined videos ("<name>.join") are shown by their name and number of parts
 const dname = (f) => f.label ? `${f.label} (${(f.parts || []).length} parts joined)` : f.name;
 const ficon = (f) => f.parts ? "🔗" : f.kind === "video" ? "🎞" : "🖼";
@@ -207,6 +207,16 @@ function plannedSize(w, h, s) {
 const HT = (t) => `<b class="ht">How it's done</b>${t}`;
 function explain() {
   const s = S.settings; if (!s) return;
+  if (s.tasks.adjust) {
+    $("#howAdjust").innerHTML = HT(`<b>Convert:</b> every video is saved as <b>MP4 (H.264)</b>, the format that plays everywhere and
+      DeepLabCut reads – MOV, AVI, MKV, HEVC… are converted${s.background === "transparent" ? " (except with a transparent outside: .mov / .webm)" : ""}.
+      Choose only this task to just convert, with the sliders in the middle.<br><b>Adjust:</b> each pixel's brightness is
+      changed with one formula – contrast stretches the values around mid-grey, brightness adds or removes the same amount
+      everywhere, midtones (gamma) lighten or darken the greys while keeping black and white, colour scales the saturation
+      (0 = black &amp; white). Nothing is blurred or sharpened; pixels don't move. Done after crop and resize, before the
+      outside colour, so a black border stays black. Videos and images get exactly the same change.`);
+    adjPreview();
+  }
   const t = s.tasks, isVideo = S.info && S.info.kind === "video";
   // crop
   const outside = s.background === "transparent" ? "transparent" : `filled with ${esc(s.background)}`;
@@ -581,6 +591,7 @@ function goStep(step) {
     requestAnimationFrame(() => { resizeCanvas(); fitView(); });
   }
   if (step === "process") renderReview();
+  if (step === "settings") adjPreview();
   if (step === "join") (S.join ? renderJoin() : loadJoins());
   if (step === "done") renderDone();
   updateNav();
@@ -966,9 +977,10 @@ $("#btnCopyGo").onclick = async () => {
 };
 
 // ============================================================================ settings
-const NUM = ["out_w", "out_h", "crf", "jpeg_quality", "parallel", "preview_n", "percent", "fps"];
+const NUM = ["out_w", "out_h", "crf", "jpeg_quality", "parallel", "preview_n", "percent", "fps",
+  "brightness", "contrast", "gamma", "saturation"];
 const SEL = ["scale_mode", "transparent_video_format", "image_format", "no_roi", "preset", "exact_fit"];
-const CHK = ["uniform", "audio", "hwaccel", "allow_upscale"];   // (redoing earlier results is chosen at the Review step)
+const CHK = ["uniform", "audio", "hwaccel", "allow_upscale", "grayscale"];   // (redoing earlier results is chosen at the Review step)
 const colorToHex = (c) => { const x = document.createElement("canvas").getContext("2d"); x.fillStyle = "#000"; x.fillStyle = c; return x.fillStyle; };
 
 function fillSettings(s) {
@@ -985,6 +997,7 @@ function fillSettings(s) {
   if (radio === "custom") $("#bgColor").value = colorToHex(bg);
   $("#transpOpts").classList.toggle("hidden", bg !== "transparent");
   $("#crfVal").textContent = s.crf; $("#jqVal").textContent = s.jpeg_quality;
+  adjLabels();
   const m = s.resize_mode;
   $(".boxopts").classList.toggle("hidden", m === "percent");
   $(".pctopts").classList.toggle("hidden", m !== "percent");
@@ -1045,6 +1058,7 @@ function describeTasks(s) {
   if (t.crop) parts.push("crop");
   if (t.resize) parts.push(s.resize_mode === "percent" ? `resize ${s.percent}%` :
     s.resize_mode === "exact" ? `exact ${s.out_w}×${s.out_h} (${s.exact_fit})` : `fit in ${s.out_w}×${s.out_h}`);
+  if (t.adjust) parts.push(adjText(s) ? "adjust" : "convert");
   return parts;
 }
 function renderRunSummary() {
@@ -1070,6 +1084,9 @@ function renderReview() {
     (nj ? " · " + use.filter((f) => f.parts).map((f) => `${esc(f.label)} = ${f.parts.length} parts`).join(", ") : "")]);
   if (t.fps) lines.push(["⏱", `Frame rate → ${s.fps} fps`, "frames are picked (the one closest to every 1/" + s.fps + " s), never blended" + (nv ? "" : " · no videos selected, nothing to change")]);
   if (t.crop) lines.push(["✂️", "Crop to the areas you drew", "pixels inside copied exactly · outside " + (s.background === "transparent" ? "transparent" : esc(s.background))]);
+  if (t.adjust) lines.push(["🎨", adjText(s) ? "Adjust the picture" : "Convert (picture unchanged)",
+    (adjText(s) ? adjText(s) + " · " : "") + (nv ? "videos saved as MP4 (H.264), plays everywhere" : "") +
+    (!adjText(s) && !nv ? "images re-saved in the chosen format" : "")]);
   if (t.resize) lines.push(["⤡", s.resize_mode === "percent" ? `Resize to ${s.percent} %` : s.resize_mode === "exact" ? `Resize to exactly ${s.out_w} × ${s.out_h} px` : `Resize to fit in ${s.out_w} × ${s.out_h} px`,
     "shrinking: area averaging · enlarging: bicubic" + (s.resize_mode === "exact" ? ` · ${({ pad: "borders added", fill: "edges cut", stretch: "stretched" })[s.exact_fit]}` : "")]);
   const fmt = onlyJoin() ? "same format as the parts (no re-encoding)" : s.background === "transparent" ? (s.transparent_video_format === "mov" ? "videos .mov (ProRes)" : "videos .webm") : `videos MP4 (H.264, quality ${s.crf})`;
@@ -1236,9 +1253,56 @@ $("#btnQuit").onclick = $("#btnQuit2").onclick = async () => {
   document.body.innerHTML = '<div style="padding:60px;text-align:center;font-family:sans-serif"><h2>CropKit stopped.</h2><p>You can close this window. Start it again with start.command (Mac) or start.bat (Windows).</p></div>';
 };
 
+// ============================================================================ convert & adjust
+const pct = (v) => (v > 0 ? "+" : "") + Math.round(v * 100) + "%";
+function adjVals() {
+  return { brightness: +$("#s_brightness").value, contrast: +$("#s_contrast").value, gamma: +$("#s_gamma").value,
+           saturation: +$("#s_saturation").value, grayscale: $("#s_grayscale").checked };
+}
+function adjLabels() {
+  const a = adjVals();
+  $("#v_brightness").textContent = a.brightness ? pct(a.brightness) : "0";
+  $("#v_contrast").textContent = Math.round(a.contrast * 100) + "%";
+  $("#v_gamma").textContent = a.gamma.toFixed(2);
+  $("#v_saturation").textContent = a.grayscale ? "B&W" : Math.round(a.saturation * 100) + "%";
+  $("#s_saturation").disabled = a.grayscale;
+}
+function adjText(s) {          // "brightness +10%, contrast 120%…" ("" = picture unchanged)
+  const p = [];
+  if (+s.brightness) p.push("brightness " + pct(+s.brightness));
+  if (+s.contrast !== 1) p.push(`contrast ${Math.round(s.contrast * 100)}%`);
+  if (+s.gamma !== 1) p.push(`midtones ${(+s.gamma).toFixed(2)}`);
+  if (s.grayscale) p.push("black & white"); else if (+s.saturation !== 1) p.push(`colour ${Math.round(s.saturation * 100)}%`);
+  return p.join(", ");
+}
+let adjTimer, adjBeforeKey = "";
+function adjPreview() {
+  clearTimeout(adjTimer);
+  adjTimer = setTimeout(() => {
+    const card = $("#cardAdjust");
+    if (!S.folder || card.classList.contains("hidden") || !card.offsetParent) return;
+    const f = S.files[S.cur] && S.checked.has(S.files[S.cur].name) ? S.files[S.cur] : selectedFiles()[0] || S.files[0];
+    if (!f) { $("#adjPrevNote").textContent = "No file to preview."; return; }
+    const isCur = S.files[S.cur] === f && S.info && S.info.times;
+    const t = isCur ? S.info.times[S.frameIdx] || 0 : (f.kind === "video" ? 1 : 0);
+    const base = { folder: S.folder, name: f.name, t, w: 420 };
+    const key = JSON.stringify(base) + (S.settings.tasks.crop ? JSON.stringify(f.roi || "") : "");
+    if (key !== adjBeforeKey) { adjBeforeKey = key; $("#adjBefore").src = "/api/adjust-preview?" + qs({ ...base, side: "before" }); }
+    const a = adjVals(), img = $("#adjAfter");
+    img.classList.add("loading");
+    img.onload = img.onerror = () => img.classList.remove("loading");
+    img.src = "/api/adjust-preview?" + qs({ ...base, ...a, grayscale: a.grayscale ? 1 : 0 });
+    $("#adjPrevNote").textContent = `Preview: ${dname(f)}` + (S.settings.tasks.crop && f.roi ? " – the area only" : "") +
+      (f.kind === "video" ? ` at ${fmtTime(t)}` : "");
+  }, 120);
+}
+["brightness", "contrast", "gamma", "saturation", "grayscale"].forEach((k) =>
+  $("#s_" + k).addEventListener("input", () => { adjLabels(); adjPreview(); }));
+$("#btnAdjReset").onclick = () => saveSettings({ brightness: 0, contrast: 1, gamma: 1, saturation: 1, grayscale: false });
+
 // ============================================================================ home & tasks
 function renderChips() {
-  const t = T(), names = { join: "Join", crop: "Crop", resize: "Resize", fps: "Frame rate" };
+  const t = T(), names = { join: "Join", crop: "Crop", resize: "Resize", fps: "Frame rate", adjust: "Convert & adjust" };
   $("#taskChips").innerHTML = Object.keys(names).filter((k) => t[k]).map((k) => `<span class="chip">${names[k]}</span>`).join("") ||
     '<span class="chip off">nothing</span>';
 }
@@ -1248,6 +1312,7 @@ function applyTasks() {
   $("#cardCrop").classList.toggle("hidden", !t.crop);
   $("#cardResize").classList.toggle("hidden", !t.resize);
   $("#cardFps").classList.toggle("hidden", !t.fps);
+  $("#cardAdjust").classList.toggle("hidden", !t.adjust);
   const exact = t.resize && s.resize_mode === "exact", fit = t.resize && s.resize_mode === "fit";
   document.body.classList.toggle("joinonly", onlyJoin());
   // the size of the results: with Crop it's chosen in the Crop card ("just the area" / "same frame"); without Crop the
@@ -1269,8 +1334,8 @@ function applyTasks() {
 
   $("#drawInfo").dataset.help = t.crop ? "draw" : "preview";
   updateAreaMode();
-  $("#settingsSub").textContent = "Done in this order: " + ["join", "fps", "crop", "resize"].filter((k) => t[k])
-    .map((k) => ({ join: "join", fps: "frame rate", crop: "crop", resize: "resize" }[k])).concat(["save"]).join(" → ");
+  $("#settingsSub").textContent = "Done in this order: " + ["join", "fps", "crop", "resize", "adjust"].filter((k) => t[k])
+    .map((k) => ({ join: "join", fps: "frame rate", crop: "crop", resize: "resize", adjust: "adjust" }[k])).concat(["save"]).join(" → ");
   renderChips(); renderFiles(); renderRunSummary(); draw();
 }
 function renderHome() {
@@ -1304,18 +1369,21 @@ $("#btnContinue").onclick = async () => {
   hideHome();
 };
 const RECIPES = {
-  dlc: [{ tasks: { crop: true, resize: true, fps: true }, resize_mode: "fit", out_w: 720, out_h: 720, allow_upscale: false,
+  dlc: [{ tasks: { crop: true, resize: true, fps: true, adjust: false }, resize_mode: "fit", out_w: 720, out_h: 720, allow_upscale: false,
           uniform: true, scale_mode: "fit", background: "black", fps: 10, crf: 20, image_format: "same", no_roi: "skip", audio: false },
         "DeepLabCut: crop the arena, black outside, all 720 × 720, 10 fps, MP4"],
-  slides: [{ tasks: { crop: true, resize: true, fps: false }, resize_mode: "fit", out_w: 1920, out_h: 1080, allow_upscale: false,
+  slides: [{ tasks: { crop: true, resize: true, fps: false, adjust: false }, resize_mode: "fit", out_w: 1920, out_h: 1080, allow_upscale: false,
              uniform: false, background: "transparent", transparent_video_format: "mov", image_format: "png", audio: false },
            "Clip for slides: crop, transparent outside, max 1920 × 1080, original frame rate"],
-  smaller: [{ tasks: { crop: false, resize: true, fps: true }, resize_mode: "fit", out_w: 1280, out_h: 720, allow_upscale: false,
+  smaller: [{ tasks: { crop: false, resize: true, fps: true, adjust: false }, resize_mode: "fit", out_w: 1280, out_h: 720, allow_upscale: false,
               uniform: false, fps: 30, background: "black", image_format: "same", crf: 23 },
             "Smaller videos: max 1280 × 720, 30 fps, no crop"],
-  fpsonly: [{ tasks: { crop: false, resize: false, fps: true }, fps: 10, uniform: false, background: "black" },
+  mp4: [{ tasks: { crop: false, resize: false, fps: false, adjust: true }, brightness: 0, contrast: 1, gamma: 1, saturation: 1,
+          grayscale: false, uniform: false, background: "black", crf: 20 },
+        "Convert to MP4: MOV, AVI, HEVC… → MP4 (H.264), picture unchanged"],
+  fpsonly: [{ tasks: { crop: false, resize: false, fps: true, adjust: false }, fps: 10, uniform: false, background: "black" },
             "Only frame rate: 10 fps, picture unchanged"],
-  half: [{ tasks: { crop: false, resize: true, fps: false }, resize_mode: "percent", percent: 50, uniform: false,
+  half: [{ tasks: { crop: false, resize: true, fps: false, adjust: false }, resize_mode: "percent", percent: 50, uniform: false,
            background: "black", image_format: "same" },
          "Half size: every image and video at 50 %"],
 };

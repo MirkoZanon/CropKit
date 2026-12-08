@@ -48,12 +48,17 @@
           <span class="tcheck"></span><span class="ticon">⏱</span>
           <b>Frame rate</b><small>Videos: keep fewer frames per second</small>
         </button>
+        <button class="task" data-task="adjust">
+          <span class="tcheck"></span><span class="ticon">🎨</span>
+          <b>Convert &amp; adjust</b><small>MOV, AVI… → MP4 · brightness, contrast, colours</small>
+        </button>
       </div>
       <div class="hm-chips">
         <span class="muted small">Recipes:</span>
         <button class="hm-chip" data-recipe="dlc" title="Crop the arena, black outside, all 720 × 720, 10 fps">🐭 DeepLabCut</button>
         <button class="hm-chip" data-recipe="slides" title="Crop, transparent outside, original frame rate">🎞 Clip for slides</button>
         <button class="hm-chip" data-recipe="smaller" title="Max 1280 × 720, 30 fps, no crop">📉 Smaller videos</button>
+        <button class="hm-chip" data-recipe="mp4" title="MOV, AVI, HEVC… → MP4 (H.264), picture unchanged">🔁 Convert to MP4</button>
         <button class="hm-chip" data-recipe="fpsonly" title="10 fps, picture unchanged">⏱ Only frame rate</button>
         <button class="hm-chip" data-recipe="half" title="Images and videos at 50 %">🖼 Half size</button>
       </div>
@@ -299,6 +304,29 @@
             <option value="same_scale">same zoom for every file</option>
           </select>
         </details>
+      </section>
+
+      <section class="tcard" id="cardAdjust">
+        <h3><span class="tci">🎨</span>Convert &amp; adjust <span class="info" data-help="adjust">i</span></h3>
+        <div class="adjgrid">
+          <div class="adjsliders">
+            <label class="adjrow"><span>Brightness</span><input type="range" id="s_brightness" min="-0.5" max="0.5" step="0.01"><b id="v_brightness"></b></label>
+            <label class="adjrow"><span>Contrast</span><input type="range" id="s_contrast" min="0.2" max="3" step="0.05"><b id="v_contrast"></b></label>
+            <label class="adjrow"><span>Midtones <small>(gamma)</small></span><input type="range" id="s_gamma" min="0.3" max="3" step="0.05"><b id="v_gamma"></b></label>
+            <label class="adjrow"><span>Colour <small>(saturation)</small></span><input type="range" id="s_saturation" min="0" max="2" step="0.05"><b id="v_saturation"></b></label>
+            <div class="inline adjfoot">
+              <label class="chk"><input type="checkbox" id="s_grayscale"> Black &amp; white</label>
+              <div class="spacer"></div>
+              <button class="ghost small" id="btnAdjReset" title="Back to the original picture">↺ Reset</button>
+            </div>
+          </div>
+          <div class="adjprev">
+            <div class="adjimgs"><figure><img id="adjBefore" alt=""><figcaption>before</figcaption></figure>
+              <figure><img id="adjAfter" alt=""><figcaption>after</figcaption></figure></div>
+            <div class="small muted" id="adjPrevNote"></div>
+          </div>
+        </div>
+        <div class="how" id="howAdjust"></div>
       </section>
 
       <section class="tcard" id="cardOutput">

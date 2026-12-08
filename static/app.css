@@ -67,7 +67,7 @@ button.update { background: #fff4d6; border-color: #f0c040; color: #7a5300; font
   background: radial-gradient(90% 140% at 0% 0%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 62%), rgba(255,255,255,.72); }
 .hm-hero h1 { font-size: 30px; letter-spacing: -.02em; margin: 0 0 4px; }
 .hm-sub { margin: 0 0 20px; color: var(--muted); font-size: 15px; display: flex; align-items: center; gap: 6px; }
-.tasks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.tasks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 /* Join: a step before the others, so a wide tile of its own above them */
 .task.jointask { display: flex; flex-direction: row; align-items: center; gap: 14px; width: 100%; margin-bottom: 14px; text-align: left; }
 .task.jointask .ticon { margin: 0; }
@@ -363,3 +363,16 @@ label.row { display: flex; align-items: center; gap: 7px; margin: 8px 0; }
 .running #existingBox, .running #btnProcess, .running #runSummary { display: none !important; }
 
 body.joinonly .notjoin { display: none; }
+
+/* Convert & adjust card */
+.adjgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.adjrow { display: grid; grid-template-columns: 128px minmax(0, 1fr) 52px; align-items: center; gap: 10px; padding: 3px 0; font-size: 14px; }
+.adjrow small { color: var(--muted); font-size: 11.5px; }
+.adjrow b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; }
+.adjrow input[type=range] { width: 100%; }
+.adjfoot { margin-top: 4px; }
+.adjimgs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.adjimgs figure { margin: 0; background: #0d1117; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.adjimgs img { width: 100%; height: 150px; object-fit: contain; display: block; }
+.adjimgs figcaption { font-size: 11.5px; color: #cfd6e4; text-align: center; padding: 3px 0; }
+.adjimgs img.loading { opacity: .55; }

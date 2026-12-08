@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.10.0
+- **Convert & adjust** – a new task on Home (and the recipe **Convert to MP4**):
+  - **Convert**: MOV, AVI, MKV, GoPro HEVC… are saved as **MP4 (H.264)**, which plays everywhere and DeepLabCut reads.
+    Choose only this task to just convert.
+  - **Adjust**: brightness, contrast, midtones (gamma), colour (saturation) and black & white, with a live
+    before/after preview of your file (the drawn area only).
+  - One formula for videos (ffmpeg `eq`) and images (same maths, checked: within 1–3 levels of 255); applied after
+    crop and resize, before the outside colour, so borders keep their colour. Values recorded in `processing_params.json`.
+
 ## 1.9.1
 - **Windows setup fixed**: start.bat could stop at “Actual environment location may have moved due to redirects, links
   or junctions” (CropKit folder in OneDrive or a linked folder, run from inside the .zip, or Microsoft Store Python).

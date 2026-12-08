@@ -1,5 +1,16 @@
 /* Texts for the (i) bubbles and the Help window. */
 window.INFO = {
+  adjust: `<p><b>Convert</b>: videos are always saved as <b>MP4 (H.264)</b>, the format every player, PowerPoint and DeepLabCut
+    read. So .mov, .avi, .mkv or GoPro HEVC files come out as .mp4. To only convert, choose just this task (or the
+    <i>Convert to MP4</i> recipe) and leave the sliders in the middle.</p>
+    <p><b>Adjust</b> (changes each pixel's value, never its position):</p>
+    <p>• <b>Brightness</b> adds or removes the same amount everywhere (+10% = 10% of full white).<br>
+    • <b>Contrast</b> stretches (&gt;100%) or squeezes (&lt;100%) the values around mid-grey.<br>
+    • <b>Midtones (gamma)</b> lightens (&gt;1) or darkens (&lt;1) the greys while black stays black and white stays white –
+      good for dark arenas without burning the bright parts.<br>
+    • <b>Colour (saturation)</b>: 0% = black &amp; white, 200% = twice as colourful.</p>
+    <p>Applied after crop and resize, before the outside colour, so borders keep their colour. Videos (ffmpeg <code>eq</code>)
+    and images use the same formula; the values are written to <code>processing_params.json</code>.</p>`,
   task_join: `<p>For a recording that was <b>split into several files</b> – the camera stopped and was restarted, or a GoPro cut a long
     recording into chapters (GX01…, GX02…). The parts are put one after the other and become <b>one video</b>.</p>
     <p>It's a step of its own, <b>before</b> everything else: the joined video is then cropped, resized… like any other, with
@@ -129,12 +140,13 @@ window.HELP = [
     <table>
       <tr><th>Task</th><th>What it does</th></tr>
       <tr><td>🔗 Join</td><td>Videos split in several files (camera restarted, GoPro chapters) become one video, before anything else.</td></tr>
+      <tr><td>🎨 Convert &amp; adjust</td><td>Save videos as MP4 (from MOV, AVI…) and change brightness, contrast, midtones, colours.</td></tr>
       <tr><td>✂️ Crop</td><td>Keep an area (circle, rectangle, square, polygon); outside = colour or transparent.</td></tr>
       <tr><td>⤡ Resize</td><td>Fit in a box, exact size (borders / fill / stretch) or percentage. Smaller = downsampling.</td></tr>
       <tr><td>⏱ Frame rate</td><td>Videos: keep fewer frames per second.</td></tr>
     </table>
     <p>Combine them freely. CropKit always applies them in one pass, in this order:</p>
-    <p><b>⓪ join → ① drop frames → ② crop → ③ resize → ④ background / border → ⑤ save</b></p>
+    <p><b>⓪ join → ① drop frames → ② crop → ③ resize → ③b adjust → ④ background / border → ⑤ save</b></p>
     <ul>
       <li><b>Frames first</b>: every later step only touches the frames you keep – the biggest speed-up.</li>
       <li><b>Crop before resize</b>: the area is exact in the original pixels, and no time or quality is spent resizing
@@ -152,6 +164,9 @@ window.HELP = [
   ["What happens to your pictures", `
     <p>CropKit changes only what you ask for. Each card in <b>Result</b> shows a live <i>How it's done</i> note for the file you
     are looking at; here is the full picture.</p>
+    <h3>🎨 Convert &amp; adjust</h3>
+    <p>Videos are always re-encoded as MP4 (H.264). Brightness, contrast, midtones and colour change each pixel's value with one
+    formula (no blur, no sharpening, nothing moves), after crop and resize and before the border colour.</p>
     <h3>🔗 Join</h3>
     <p>The parts are read one after the other (ffmpeg “concat”) as one continuous video; nothing is blended at the joins. With
     only Join chosen, the compressed data is copied as it is – no decoding, no re-encoding, no quality change, same file type.

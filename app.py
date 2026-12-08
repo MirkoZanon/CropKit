@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, request, send_from_directory
+from PIL import Image
 
 import media
 import updater
@@ -38,7 +39,7 @@ LOG_PATH = DATA_DIR / "cropkit.log"         # output when started from the app i
 DEFAULT_PORT = 5056
 
 DEFAULTS = {
-    "tasks": {"join": False, "crop": True, "resize": True, "fps": True},   # what to do (chosen on the Home screen)
+    "tasks": {"join": False, "crop": True, "resize": True, "fps": True, "adjust": False},  # what to do (Home screen)
     "output_dir": "",               # "" -> <input folder>/<output_subfolder>
     "output_subfolder": "cropped",
     "resize_mode": "fit",           # "fit" inside out_w x out_h | "exact" out_w x out_h | "percent"
@@ -49,6 +50,8 @@ DEFAULTS = {
     "uniform": True,                # all outputs the same frame size (ROI centred)
     "scale_mode": "fit",            # "fit" | "same_scale"
     "fps": 10,
+    # "Convert & adjust": picture adjustments (neutral = unchanged); the videos are always saved as MP4 (H.264)
+    "brightness": 0.0, "contrast": 1.0, "gamma": 1.0, "saturation": 1.0, "grayscale": False,
     "background": "black",          # colour, or "transparent"
     "transparent_video_format": "mov",
     "image_format": "same",         # same | png | jpg | webp | tif
@@ -114,16 +117,18 @@ def clean_settings(new: dict, old: dict) -> dict:
     num("out_w", 16, 16384); num("out_h", 16, 16384)
     s["out_w"] -= s["out_w"] % 2; s["out_h"] -= s["out_h"] % 2
     num("fps", 1, 240, float)
+    num("brightness", -1, 1, float); num("contrast", 0, 4, float); num("gamma", 0.1, 10, float)
+    num("saturation", 0, 3, float)
     num("percent", 1, 1000, float)
     num("jpeg_quality", 10, 100); num("crf", 0, 51); num("parallel", 1, 8); num("preview_n", 5, 200)
     choice("resize_mode", ("fit", "exact", "percent")); choice("exact_fit", ("pad", "fill", "stretch"))
     choice("scale_mode", ("fit", "same_scale"))
     if isinstance(new.get("tasks"), dict):
-        s["tasks"] = {k: bool(new["tasks"].get(k, s["tasks"].get(k))) for k in ("join", "crop", "resize", "fps")}
+        s["tasks"] = {k: bool(new["tasks"].get(k, s["tasks"].get(k))) for k in ("join", "crop", "resize", "fps", "adjust")}
     choice("transparent_video_format", ("mov", "webm")); choice("image_format", ("same", "png", "jpg", "webp", "tif"))
     choice("preset", ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"))
     choice("no_roi", ("skip", "full")); choice("default_shape", media.SHAPES)
-    for k in ("uniform", "audio", "hwaccel", "overwrite", "update_check", "update_auto", "allow_upscale", "same_area"):
+    for k in ("uniform", "audio", "hwaccel", "overwrite", "update_check", "update_auto", "allow_upscale", "same_area", "grayscale"):
         flag(k)
     if "background" in new:
         bg = str(new["background"]).strip()
@@ -174,7 +179,7 @@ def _joined(folder: Path, g: dict) -> "media.Joined":
 
 def only_join(s=None) -> bool:
     t = (s or SETTINGS)["tasks"]
-    return t.get("join") and not (t.get("crop") or t.get("resize") or t.get("fps"))
+    return t.get("join") and not (t.get("crop") or t.get("resize") or t.get("fps") or t.get("adjust"))
 
 
 def sources(folder: Path, s=None) -> dict:
@@ -421,6 +426,8 @@ def _describe_run(r: dict) -> str:
         parts.append("×".join(str(x) for x in r["output_size"]))
     if r.get("fps"):
         parts.append(f"{r['fps']:g} fps")
+    if r.get("adjustments"):
+        parts.append("adjusted")
     return " · ".join(p for p in parts if p)
 
 
@@ -496,6 +503,31 @@ def frame():
             while len(_FRAME_CACHE) > 400:
                 _FRAME_CACHE.popitem(last=False)
     return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/adjust-preview")
+def adjust_preview():
+    """One frame (the drawn area when there is one) with the adjustments in the query applied – the same maths
+    as the processing. ?folder&name&t&brightness&contrast&gamma&saturation&grayscale&w"""
+    folder = _folder(request.args.get("folder"))
+    f = _file(folder, request.args.get("name"))
+    t = float(request.args.get("t", 0) or 0)
+    w = min(int(request.args.get("w", 520) or 520), 1600)
+    im = media.grab_frame(f, t, fast=True).convert("RGB")
+    roi = media.load_rois(folder).get(f.name) if SETTINGS["tasks"].get("crop") else None
+    if roi and roi.get("shape") != "full":
+        x0, y0, cw, ch = media.crop_box(roi)
+        im = im.crop((x0, y0, x0 + cw, y0 + ch))
+    if im.width > w:
+        im = im.resize((w, max(1, round(im.height * w / im.width))), Image.BOX)
+    q = request.args
+    adj = {k: q.get(k) for k in ("brightness", "contrast", "gamma", "saturation")}
+    adj["grayscale"] = q.get("grayscale") in ("1", "true")
+    side = q.get("side", "after")
+    out = im if side == "before" else media.adjust_image(im, adj)
+    buf = io.BytesIO()
+    out.save(buf, "JPEG", quality=90)
+    return Response(buf.getvalue(), mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 # ============================================================================ routes: joined videos
@@ -634,6 +666,13 @@ def _job_update(job, **kw):
         job.update(kw)
 
 
+def adjust_of(s) -> dict | None:
+    """The picture adjustments of these settings (None: task off or nothing changed)."""
+    if not s["tasks"].get("adjust"):
+        return None
+    return media.clean_adjust({k: s[k] for k in ("brightness", "contrast", "gamma", "saturation", "grayscale")})
+
+
 def _run_job(job, s, folder: Path, out_dir: Path):
     if RUN.cancel.is_set():
         _job_update(job, status="cancelled"); return
@@ -643,7 +682,7 @@ def _run_job(job, s, folder: Path, out_dir: Path):
     try:
         if job["kind"] == "image":
             media.process_image(src, dst, job["roi"], tuple(job["size"]), job["canvas"], s["background"],
-                                s["jpeg_quality"], post=job["post"])
+                                s["jpeg_quality"], post=job["post"], adjust=adjust_of(s))
             _job_update(job, status="done", progress=1.0, text="done", finished=time.time())
             return
         def prog(frac, text):
@@ -652,7 +691,7 @@ def _run_job(job, s, folder: Path, out_dir: Path):
             src, dst, job["roi"], tuple(job["size"]), job["canvas"], job["fps"], s["background"],
             s["crf"], s["preset"], s["hwaccel"], s["audio"], work_dir=out_dir / "_logs",
             log_path=out_dir / "_logs" / (src.stem + ".log"), progress=prog, cancel=RUN.cancel, procs=RUN.procs,
-            post=job["post"], copy=job.get("copy", False))
+            post=job["post"], copy=job.get("copy", False), adjust=adjust_of(s))
         if ok:
             _job_update(job, status="done", progress=1.0, text=f"done · {mode}", finished=time.time())
         elif RUN.cancel.is_set():
@@ -698,6 +737,9 @@ def _write_params(folder, out_dir, jobs, s):
             resampling=("none (pixels copied)" if (sw, sh) == (w, h) else
                         "area averaging (each new pixel = mean of the original pixels it covers)"
                         if media.resample_method((w, h), (sw, sh)) == "area" else "bicubic interpolation (enlarged)"),
+            adjustments=(dict(adjust_of(s), formula="luma: v = contrast·(Y/255 − 0.5) + 0.5 + brightness; "
+                              "Y' = 255·v^(1/gamma) (video range); colour: (C − 128)·saturation + 128")
+                         if adjust_of(s) else None),
             frame_selection=(f"nearest original frame to every 1/{j['fps']:g} s; no blending or interpolation"
                              if j["kind"] == "video" and j["fps"] else None),
             processed=time.strftime("%Y-%m-%d %H:%M:%S"))

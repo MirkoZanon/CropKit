@@ -548,8 +548,65 @@ def output_ext(kind, src, settings, copy=False) -> str:
     return ext
 
 
+# ============================================================================ picture adjustments
+# One formula for videos (ffmpeg "eq" filter) and images (the same maths below), so both look the same:
+#   brightness b (-1…1, added), contrast c (×, around mid-grey), gamma g (midtones; >1 brighter), saturation s (0 = grey)
+#   luma:   v = c·(Y/255 − 0.5) + 0.5 + b ;  Y' = 255·v^(1/g)  (0 if v ≤ 0, clipped at 255)
+#   colour: Cb' = (Cb − 128)·s + 128,  Cr' = (Cr − 128)·s + 128
+ADJUST_NEUTRAL = {"brightness": 0.0, "contrast": 1.0, "gamma": 1.0, "saturation": 1.0}
+
+
+def clean_adjust(adj) -> dict | None:
+    """Adjustment values within range; None when nothing changes the picture."""
+    if not adj:
+        return None
+    lim = {"brightness": (-1, 1), "contrast": (0, 4), "gamma": (0.1, 10), "saturation": (0, 3)}
+    out = {}
+    for k, (lo, hi) in lim.items():
+        try:
+            out[k] = round(min(max(float(adj.get(k, ADJUST_NEUTRAL[k])), lo), hi), 3)
+        except (TypeError, ValueError):
+            out[k] = ADJUST_NEUTRAL[k]
+    if adj.get("grayscale"):
+        out["saturation"] = 0.0
+    return None if out == ADJUST_NEUTRAL else out
+
+
+def eq_filter(adj) -> str | None:
+    adj = clean_adjust(adj)
+    if not adj:
+        return None
+    return "eq=brightness={brightness}:contrast={contrast}:saturation={saturation}:gamma={gamma}".format(**adj)
+
+
+def adjust_image(im: Image.Image, adj) -> Image.Image:
+    """Apply the adjustments to a PIL image (RGB/RGBA/L…); the alpha channel is kept."""
+    adj = clean_adjust(adj)
+    if not adj:
+        return im
+    alpha = im.getchannel("A") if im.mode in ("RGBA", "LA") else None
+    y, cb, cr = (np.asarray(ch, dtype=np.float32) for ch in im.convert("RGB").convert("YCbCr").split())
+    # videos are adjusted in "video range" (Y 16–235, colour 16–240), so the same is done here for identical results
+    lut = 16 + np.arange(256, dtype=np.float64) * 219 / 255
+    v = adj["contrast"] * (lut / 255 - 0.5) + 0.5 + adj["brightness"]
+    v = np.where(v > 0, np.power(np.clip(v, 1e-9, None), 1 / adj["gamma"]), 0)
+    v = (np.clip(v * 255, 0, 255) - 16) * 255 / 219
+    lut = np.clip(np.rint(v), 0, 255).astype(np.uint8)
+    y = lut[y.astype(np.uint8)]
+    s = adj["saturation"]
+    def chroma(c):
+        c = (c - 128) * 224 / 255 * s + 128                              # to video range, scale around grey
+        c = np.clip(c, 0, 255)
+        return np.clip(np.rint((c - 128) * 255 / 224 + 128), 0, 255).astype(np.uint8)
+    cb, cr = chroma(cb), chroma(cr)
+    out = Image.merge("YCbCr", [Image.fromarray(a) for a in (y, cb, cr)]).convert("RGB")
+    if alpha is not None:
+        out.putalpha(alpha)
+    return out
+
+
 # ============================================================================ images
-def process_image(src, dst, roi, size, canvas, background="black", quality=92, post=None):
+def process_image(src, dst, roi, size, canvas, background="black", quality=92, post=None, adjust=None):
     """Crop + mask + resize one image with Pillow (post: centre cut after resizing)."""
     im = ImageOps.exif_transpose(Image.open(src)).convert("RGBA")
     x0, y0, w, h = crop_box(roi)
@@ -557,6 +614,7 @@ def process_image(src, dst, roi, size, canvas, background="black", quality=92, p
     method = Image.BOX if resample_method((w, h), size) == "area" else Image.BICUBIC   # BOX = area averaging
     if tuple(size) != (w, h):
         crop = crop.convert("RGBa").resize(tuple(size), method).convert("RGBA")
+    crop = adjust_image(crop, adjust)                   # before the outside colour: borders keep their colour
     mask = roi_inside_mask(roi, size, clip_frame=False)
     alpha = crop.getchannel("A")
     if mask is not None:
@@ -609,7 +667,7 @@ def decode_modes(hwaccel):
 _BEST_MODE: dict = {}
 
 
-def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix_fmt=None, post=None):
+def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix_fmt=None, post=None, adjust=None):
     """ffmpeg graph: fps -> [hw download] -> (pad if ROI leaves frame) -> crop -> scale -> [mask] -> [centre cut]
     -> [centre pad]. This order is the fastest: frames are dropped first, everything else works on fewer,
     smaller pictures."""
@@ -635,6 +693,9 @@ def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix
     if (sw, sh) != (w, h):
         chain.append(f"scale={sw}:{sh}:flags={resample_method((w, h), (sw, sh))}")
     chain += ["setsar=1", "format=yuv444p" if transparent else "format=yuv420p"]
+    eq = eq_filter(adjust)              # after crop/resize (fewer pixels), before the outside colour is added
+    if eq:
+        chain.append(eq)
     fmt = "yuva444p" if transparent else "yuv420p"
     tail = []
     fw, fh = (sw, sh)
@@ -684,7 +745,8 @@ def make_video_mask(roi, size, path, background):
 
 def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf=20, preset="veryfast",
                   hwaccel=True, audio=False, work_dir=None, log_path=None, progress=None,
-                  cancel: threading.Event | None = None, procs: set | None = None, post=None, copy=False):
+                  cancel: threading.Event | None = None, procs: set | None = None, post=None, copy=False,
+                  adjust=None):
     """Crop + mask + downsample one video with ffmpeg.
     progress(fraction, text) is called while running. Returns (ok, decode_mode, error_text)."""
     _need_ffmpeg()
@@ -710,7 +772,7 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
                    *([] if keep_audio else ["-an"]), "-movflags", "+faststart", str(tmp)]
         else:
             graph = build_filter(roi, size, canvas, out_fps, mask is not None, background, after_fps,
-                                 info["pix_fmt"], post)
+                                 info["pix_fmt"], post, adjust)
             cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-progress", "pipe:1", *in_args,
                    *src_args, *(["-i", str(mask)] if mask else []), "-filter_complex", graph,
                    "-map", "[out]", *(["-map", "0:a:0?"] if keep_audio else []),
