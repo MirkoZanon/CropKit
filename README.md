@@ -14,8 +14,8 @@ It runs **on your own computer** (Mac, Windows or Linux). The browser is only it
 - **One file or a whole folder**: open a single video/picture (“One file…”) or a folder.
 - **Subfolders**: include the videos of all subfolders (one per day / animal…) and save all results in one folder
   (`day1/G12.MP4 → day1_G12.mp4`) or in the same subfolders.
-- **Convert & adjust**: MOV, AVI, MKV, HEVC… → MP4 (H.264); brightness, contrast, midtones (gamma), colour, black & white,
-  with a before/after preview.
+- **Convert & adjust**: between file types and video formats (MP4/MOV/MKV/WebM/AVI; H.264, H.265, ProRes, lossless FFV1…),
+  copied without loss when possible, with a clear quality report; brightness, contrast, midtones, colour, black & white.
 - **Join split videos**: a recording that stopped and restarted (GoPro chapters `GX01…`/`GX02…`, `clip` + `clip_suite`,
   `part1`/`part2`…) becomes one video. Groups are suggested from names and recording times. Join only = lossless copy.
 - Draw the area to keep: **circle**, **rectangle**, **square**, **polygon** (any shape) or the **whole frame**.

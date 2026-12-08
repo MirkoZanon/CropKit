@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.17.0 – convert between formats, with an honest quality report
+- **Videos saved as** (in Convert & adjust, or Settings → Save): MP4 · H.264, MP4 · H.265, MOV · H.264,
+  MOV · ProRes 422 HQ, MKV · H.264, MKV · FFV1 (lossless), WebM · VP9, AVI · Motion JPEG, or the same type as the
+  original – so MOV → MP4, MP4 → MOV, anything → lossless, etc. Formats this ffmpeg can't make are greyed out.
+- **No loss when nothing changes**: when no tool changes the pictures and a video is already in the chosen video
+  format (e.g. a MOV with H.264 → MP4 · H.264), its data is copied into the new file – nothing re-compressed
+  (checked: same pixels). Sound is copied, or converted only when the new file type can't hold it.
+- **Quality report**: Review shows a ✨ Quality line for each file – “no loss”, “practically no loss”, “small loss”
+  or “some loss” – with a plain explanation, and what changes in the file (type, video format, sound).
+  Done lists what each new file really is (read back from the file): pixels, frame rate, duration, file type and
+  format, sound, size, and the loss badge. All of it is also written to processing_params.json.
+
 ## 1.16.1
 - Home is simpler: each tool tile has one short general description and what it leaves untouched – nothing more.
   The detailed “what will change” boxes (with your values, sliders and sizes) are shown in the Settings step only,

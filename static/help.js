@@ -1,5 +1,18 @@
 /* Texts for the (i) bubbles and the Help window. */
 window.INFO = {
+  video_format: `<p>The <b>file type</b> (MP4, MOV, MKV…) is the box; the <b>video format</b> inside it (H.264, H.265, ProRes…) is how the
+    pictures are stored. Pick by where the videos go next:</p>
+    <p>• <b>MP4 · H.264</b> – plays everywhere (computers, phones, PowerPoint, DeepLabCut). The safe choice.<br>
+    • <b>MP4 · H.265</b> – about half the size, same quality; older computers may not play it.<br>
+    • <b>MOV · H.264</b> – the same pictures in Apple's file type (QuickTime, Final Cut).<br>
+    • <b>MOV · ProRes</b> – for video editing; practically lossless, very big.<br>
+    • <b>MKV · FFV1</b> – truly lossless: every pixel stored exactly; huge files, for archiving or analysis.<br>
+    • <b>WebM · VP9</b> – for web pages. • <b>AVI · Motion JPEG</b> – for old programs.<br>
+    • <b>Same type as the original</b> – MOV stays MOV, MP4 stays MP4.</p>
+    <p><b>No loss when nothing changes:</b> if no tool changes the pictures (only converting) and a video is already in the
+    chosen video format – e.g. a MOV with H.264 to MP4 · H.264 – its data is simply put into the new file: nothing is
+    compressed again, nothing is lost. Otherwise it is compressed once at the quality you set. Review shows, for each file,
+    whether there is a loss; Done shows what each new file is.</p>`,
   resize_what: `<p><b>Resize = scaling.</b> It changes how many pixels the picture has – e.g. a 3840 × 2160 GoPro frame
     becomes 1280 × 720: the same scene, with fewer, bigger pixels (each new pixel is the average of the ones it covers).
     Nothing is cut off and the shape is kept.</p>

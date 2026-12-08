@@ -298,12 +298,14 @@ def video_info(path) -> dict:
         size = (int(m.group(1)), int(m.group(2)))
         if re.search(r"rotat\w*\D{0,20}-?(90|270)", txt):
             size = size[::-1]
-    has_audio = bool(re.search(r"Stream #\d+:\d+.*?: Audio:", txt))
+    am = re.search(r"Stream #\d+:\d+.*?: Audio:\s*(\w+)", txt)
+    has_audio = bool(am)
+    acodec = am.group(1) if am else None
     m = re.search(r"creation_time\s*:\s*(\S+)", txt)
     st = re.search(r"Duration:.*?start:\s*(-?\d+(?:\.\d+)?)", txt)
     return {"kind": "video", "duration": dur, "fps": fps, "codec": codec, "pix_fmt": pix,
             "size": size, "audio": has_audio, "created": m.group(1) if m else None,
-            "start": float(st.group(1)) if st else 0.0, "profile": profile}
+            "start": float(st.group(1)) if st else 0.0, "profile": profile, "acodec": acodec}
 
 
 def media_info(path) -> dict:
@@ -646,13 +648,115 @@ def roi_inside_mask(roi, size, clip_frame=True) -> Image.Image | None:
 
 
 # ============================================================================ output naming
+# ---------------------------------------------------------------------------- video file types
+# id -> (extension, video codec, name, what it's for)
+VIDEO_FORMATS = {
+    "mp4": (".mp4", "h264", "MP4 · H.264", "plays everywhere – computers, phones, PowerPoint, DeepLabCut"),
+    "mp4_hevc": (".mp4", "hevc", "MP4 · H.265 (HEVC)", "about half the size of H.264 at the same quality; needs newer devices"),
+    "mov": (".mov", "h264", "MOV · H.264", "Apple QuickTime / Final Cut; same pictures as MP4"),
+    "mov_prores": (".mov", "prores", "MOV · ProRes 422 HQ", "for video editing: practically lossless, very big files"),
+    "mkv": (".mkv", "h264", "MKV · H.264", "open format (VLC…); not for PowerPoint"),
+    "mkv_ffv1": (".mkv", "ffv1", "MKV · FFV1 lossless", "every pixel kept exactly – huge files, for archiving or analysis"),
+    "webm": (".webm", "vp9", "WebM · VP9", "for web pages"),
+    "avi": (".avi", "mjpeg", "AVI · Motion JPEG", "for old programs; big files"),
+    "same": (None, None, "Same type as the original", "keeps each file's type (MOV stays MOV…)"),
+}
+# which video codecs each file type can hold (to copy without re-compressing)
+CONTAINER_CODECS = {".mp4": {"h264", "hevc", "mpeg4", "av1"}, ".m4v": {"h264", "hevc", "mpeg4"},
+                    ".mov": {"h264", "hevc", "prores", "mjpeg", "mpeg4"}, ".webm": {"vp8", "vp9", "av1"},
+                    ".avi": {"mjpeg", "mpeg4", "h264", "rawvideo"},
+                    ".mkv": {"h264", "hevc", "prores", "mjpeg", "mpeg4", "ffv1", "vp8", "vp9", "av1", "rawvideo"}}
+ENCODERS = {"h264": "libx264", "hevc": "libx265", "prores": "prores_ks", "ffv1": "ffv1", "vp9": "libvpx-vp9",
+            "mjpeg": "mjpeg"}
+CODEC_NAMES = {"h264": "H.264", "hevc": "H.265/HEVC", "prores": "ProRes", "ffv1": "FFV1 (lossless)", "vp9": "VP9",
+               "vp8": "VP8", "mjpeg": "Motion JPEG", "mpeg4": "MPEG-4", "av1": "AV1", "rawvideo": "uncompressed"}
+_ENC: list = []
+
+
+def available_encoders() -> set:
+    """The encoders this ffmpeg has (some builds lack libx265 or libvpx)."""
+    if not _ENC:
+        try:
+            out = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20,
+                                 **_no_window()).stdout
+            _ENC.append({m for m in re.findall(r"^\s*[VAS][\w.]{5}\s+(\S+)", out, re.M)})
+        except Exception:  # noqa: BLE001
+            _ENC.append({"libx264"})
+    return _ENC[0]
+
+
+def format_available(fid: str) -> bool:
+    c = VIDEO_FORMATS.get(fid, (None, None))[1]
+    return c is None or ENCODERS[c] in available_encoders()
+
+
+def video_target(fmt: str, src) -> tuple:
+    """(extension, video codec) of the result for this source and chosen file type."""
+    if isinstance(src, Joined):
+        src_ext = src.parts[0].suffix.lower()
+    else:
+        src_ext = Path(src).suffix.lower()
+    if fmt == "same" or fmt not in VIDEO_FORMATS:
+        try:
+            sc = media_info(src).get("codec")
+        except Exception:  # noqa: BLE001
+            sc = None
+        ext = src_ext if src_ext in CONTAINER_CODECS else ".mp4"
+        ok = CONTAINER_CODECS[ext]
+        codec = sc if sc in ENCODERS and sc in ok else ("vp9" if ext == ".webm" else "mjpeg" if ext == ".avi" else "h264")
+    else:
+        ext, codec = VIDEO_FORMATS[fmt][:2]
+    if ENCODERS[codec] not in available_encoders():        # this ffmpeg can't make it: plain MP4 instead
+        ext, codec = ".mp4", "h264"
+    return ext, codec
+
+
+def can_copy(src, ext: str, codec: str) -> bool:
+    """The video is already in the chosen codec and that codec fits the new file type: its data can be copied
+    unchanged (no re-compression, no loss). E.g. MOV with H.264 -> MP4 with H.264."""
+    try:
+        sc = media_info(src).get("codec")
+    except Exception:  # noqa: BLE001
+        return False
+    return sc == codec and sc in CONTAINER_CODECS.get(ext, set())
+
+
+def quality_verdict(kind, copy: bool, codec: str, crf=20, image_ext=None, jpeg_quality=92) -> dict:
+    """Plain words about what saving does to the quality: {level: none|lossless|tiny|small|medium, text}."""
+    if kind != "video":
+        if image_ext in (".png", ".tif", ".bmp"):
+            return dict(level="lossless", text="No loss: the picture is stored exactly, pixel for pixel "
+                                               f"({image_ext[1:].upper()} keeps every pixel).")
+        return dict(level="small", text=f"Small loss: {('JPEG' if image_ext == '.jpg' else 'WebP')} stores pictures "
+                                         f"compressed (quality {jpeg_quality} of 100) – fine details the eye hardly sees "
+                                         "are simplified.")
+    if codec == "alpha":                       # transparent results: ProRes 4444 (.mov) or VP9 (.webm)
+        codec = "prores" if image_ext == ".mov" else "vp9"
+    if copy:
+        return dict(level="none", text="No loss: the video data is copied unchanged into the new file – "
+                                       "nothing is decoded or compressed again.")
+    if codec == "ffv1":
+        return dict(level="lossless", text="No compression loss: FFV1 stores every pixel of the result exactly "
+                                           "(the files are very big).")
+    if codec == "prores":
+        return dict(level="tiny", text="Practically no loss: ProRes 422 HQ keeps almost all detail (very big files).")
+    words = {"h264": "H.264", "hevc": "H.265", "vp9": "VP9", "mjpeg": "Motion JPEG"}.get(codec, codec)
+    if codec == "mjpeg":
+        return dict(level="small", text="Small loss: Motion JPEG compresses every frame on its own at high quality.")
+    lvl = "small" if crf <= 23 else "medium"
+    return dict(level=lvl, text=f"{'Small' if lvl == 'small' else 'Some'} loss: the video is compressed once more "
+                                 f"({words}, quality {crf}{' – no visible difference' if crf <= 21 else ''}). Details the "
+                                 "eye hardly notices are simplified; nothing moves or changes size because of this.")
+
+
 def output_ext(kind, src, settings, copy=False) -> str:
     if copy:                                 # joined without re-encoding: same container as the parts
         ext = src.parts[0].suffix.lower() if isinstance(src, Joined) else Path(src).suffix.lower()
         return ext if ext in (".mp4", ".mov", ".mkv", ".m4v") else ".mkv"
-    transparent = settings["background"] == "transparent"
+    transparent = settings["background"] == "transparent" and settings["tasks"].get("crop")
     if kind == "video":
-        return "." + settings["transparent_video_format"] if transparent else ".mp4"
+        return "." + settings["transparent_video_format"] if transparent \
+            else video_target(settings.get("video_format", "mp4"), src)[0]
     fmt = settings["image_format"]
     ext = Path(src).suffix.lower() if fmt == "same" else "." + fmt
     ext = {".jpeg": ".jpg", ".tiff": ".tif"}.get(ext, ext)
@@ -939,18 +1043,47 @@ def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix
     return f"[0:v]{','.join(chain)},{tail}[out]"
 
 
-def encoder_args(ext, crf=20, preset="veryfast", audio=False):
-    if ext == ".mov":    # ProRes 4444 with transparency
+def encoder_args(ext, crf=20, preset="veryfast", audio=False, codec="h264", alpha=False):
+    """ffmpeg output options for this file type and video codec."""
+    if alpha and ext == ".mov":      # ProRes 4444 with transparency
         v = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]
-        a = ["-c:a", "aac", "-b:a", "160k"]
-    elif ext == ".webm":  # VP9 with transparency
+    elif alpha and ext == ".webm":   # VP9 with transparency
         v = ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-crf", str(min(crf + 10, 63)), "-b:v", "0",
              "-deadline", "good", "-cpu-used", "4", "-row-mt", "1", "-auto-alt-ref", "0"]
-        a = ["-c:a", "libopus", "-b:a", "128k"]
+    elif codec == "hevc":
+        v = ["-c:v", "libx265", "-preset", preset, "-crf", str(min(crf + 3, 51)), "-pix_fmt", "yuv420p",
+             "-x265-params", "log-level=error"] + (["-tag:v", "hvc1"] if ext in (".mp4", ".mov") else [])
+    elif codec == "prores":
+        v = ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-vendor", "apl0"]
+    elif codec == "ffv1":
+        v = ["-c:v", "ffv1", "-level", "3", "-g", "1", "-slicecrc", "1", "-pix_fmt", "yuv420p"]
+    elif codec == "vp9":
+        v = ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-crf", str(min(crf + 10, 63)), "-b:v", "0",
+             "-deadline", "good", "-cpu-used", "4", "-row-mt", "1"]
+    elif codec == "mjpeg":
+        v = ["-c:v", "mjpeg", "-q:v", "3", "-pix_fmt", "yuvj420p"]
     else:
-        v = ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
-        a = ["-c:a", "aac", "-b:a", "160k"]
+        v = ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"]
+    if ext in (".mp4", ".mov", ".m4v"):
+        v += ["-movflags", "+faststart"]
+    a = audio_args(ext, codec)
     return v + (a if audio else ["-an"])
+
+
+def audio_args(ext, codec=None, src_acodec=None, copy=False) -> list:
+    """Sound for this file type: copied when it fits, otherwise a suitable format."""
+    fits = {".mp4": {"aac", "mp3", "alac", "ac3"}, ".m4v": {"aac"}, ".mov": {"aac", "pcm_s16le", "pcm_s24le", "alac", "mp3"},
+            ".mkv": {"aac", "flac", "opus", "vorbis", "mp3", "pcm_s16le", "pcm_s24le", "ac3"},
+            ".webm": {"opus", "vorbis"}, ".avi": {"pcm_s16le", "mp3", "ac3"}}
+    if copy and src_acodec and src_acodec in fits.get(ext, set()):
+        return ["-c:a", "copy"]
+    if ext == ".webm":
+        return ["-c:a", "libopus", "-b:a", "128k"]
+    if ext == ".avi":
+        return ["-c:a", "pcm_s16le"]
+    if codec == "ffv1":
+        return ["-c:a", "flac"]
+    return ["-c:a", "aac", "-b:a", "160k"]
 
 
 def make_video_mask(roi, size, path, background):
@@ -969,7 +1102,7 @@ def make_video_mask(roi, size, path, background):
 def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf=20, preset="veryfast",
                   hwaccel=True, audio=False, work_dir=None, log_path=None, progress=None,
                   cancel: threading.Event | None = None, procs: set | None = None, post=None, copy=False,
-                  adjust=None, windows=None):
+                  adjust=None, windows=None, codec="h264"):
     """Crop + mask + downsample one video with ffmpeg.
     progress(fraction, text) is called while running. Returns (ok, decode_mode, error_text)."""
     _need_ffmpeg()
@@ -1008,11 +1141,12 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
         dur = sum(b - a for a, b in windows)
 
     def run(name, in_args, after_fps):
-        if name == "copy":   # only joining: parts copied one after the other, nothing re-encoded
+        if name == "copy":   # joining and/or changing the file type only: video data copied, nothing re-encoded
             tag = ["-tag:v", "hvc1"] if info.get("codec") == "hevc" and ext in (".mp4", ".mov") else []
             cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-progress", "pipe:1", *src_args,
-                   "-map", "0:v:0", *(["-map", "0:a:0?"] if keep_audio else []), "-c", "copy", *tag,
-                   *([] if keep_audio else ["-an"]), "-movflags", "+faststart", str(tmp)]
+                   "-map", "0:v:0", *(["-map", "0:a:0?"] if keep_audio else []), "-c:v", "copy", *tag,
+                   *(audio_args(ext, info.get("codec"), info.get("acodec"), copy=True) if keep_audio else ["-an"]),
+                   *(["-movflags", "+faststart"] if ext in (".mp4", ".mov", ".m4v") else []), str(tmp)]
         else:
             graph = build_filter(roi, size, canvas, out_fps, mask is not None, background, after_fps,
                                  info["pix_fmt"], post, adjust, select)
@@ -1021,7 +1155,8 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
             cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-progress", "pipe:1", *copyts, *in_args,
                    *src_args, *(["-i", str(mask)] if mask else []), "-filter_complex", graph,
                    "-map", "[out]", *((["-map", "[aout]"] if audio_filter else ["-map", "0:a:0?"]) if keep_audio else []),
-                   *encoder_args(ext, crf, preset, keep_audio), str(tmp)]
+                   *encoder_args(ext, crf, preset, keep_audio, codec, alpha=(codec == "alpha")),
+                   str(tmp)]
         with open(log_path, "a") as lf:
             lf.write(f"\n===== decoding: {name} =====\n" + " ".join(cmd) + "\n\n")
             lf.flush()

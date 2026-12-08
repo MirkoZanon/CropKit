@@ -76,7 +76,7 @@
         </button>
         <button class="task" data-task="adjust">
           <span class="tcheck"></span><span class="ticon">🎨</span>
-          <b>Convert &amp; adjust</b><small>Save as MP4; change brightness, contrast or colours.<i>Nothing moves.</i></small>
+          <b>Convert &amp; adjust</b><small>Change the file type (MOV ↔ MP4…); brightness, contrast or colours.<i>Nothing moves.</i></small>
         </button>
       </div>
       <div class="hm-chips">
@@ -444,6 +444,7 @@
 
       <section class="tcard" id="cardAdjust">
         <h3><span class="tci">🎨</span>Convert &amp; adjust <span class="info" data-help="adjust">i</span></h3>
+        <div id="fmtHolderAdj"></div>
         <div class="adjgrid">
           <div class="adjsliders">
             <label class="adjrow"><span>Brightness</span><input type="range" id="s_brightness" min="-0.5" max="0.5" step="0.01"><b id="v_brightness"></b></label>
@@ -472,6 +473,11 @@
           <button id="btnPickOut" class="icon" title="Choose another folder">📁</button>
         </div>
         <input type="hidden" id="s_output_dir">
+        <div id="fmtHolder"><div id="fmtBox" class="fmtbox">
+          <label class="lbl">Videos saved as <span class="info" data-help="video_format">i</span></label>
+          <select id="s_video_format"></select>
+          <div class="small muted" id="fmtDesc"></div>
+        </div></div>
         <div class="how" id="howSave"></div>
         <details class="more">
           <summary>More options</summary>

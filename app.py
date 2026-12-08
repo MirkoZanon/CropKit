@@ -42,6 +42,7 @@ DEFAULT_PORT = 5056
 DEFAULTS = {
     "tasks": {"join": False, "trim": False, "crop": True, "resize": True, "fps": True, "adjust": False},  # Home screen
     "trim_mode": "separate",
+    "video_format": "mp4",        # file type of video results (see media.VIDEO_FORMATS); "same" = like the original
     "subfolders": False,          # also take the videos/images of the subfolders
     "subfolder_layout": "flat",   # their results: "flat" = all in one folder (day1_G12.mp4) | "mirror" = same subfolders     # cut in time: each window its own video ("separate") or all windows in one ("together")
     "output_dir": "",               # "" -> <input folder>/<output_subfolder>
@@ -130,6 +131,7 @@ def clean_settings(new: dict, old: dict) -> dict:
     choice("resize_mode", ("fit", "exact", "percent")); choice("exact_fit", ("pad", "fill", "stretch"))
     choice("scale_mode", ("fit", "same_scale")); choice("trim_mode", ("separate", "together"))
     choice("subfolder_layout", ("flat", "mirror"))
+    choice("video_format", tuple(media.VIDEO_FORMATS))
     if isinstance(new.get("tasks"), dict):
         s["tasks"] = {k: bool(new["tasks"].get(k, s["tasks"].get(k))) for k in ("join", "trim", "crop", "resize", "fps", "adjust")}
     choice("transparent_video_format", ("mov", "webm")); choice("image_format", ("same", "png", "jpg", "webp", "tif"))
@@ -315,6 +317,8 @@ def state():
                    shortcut=launcher.shortcut_exists(), defaults=DEFAULTS, platform=sys.platform,
                    ffmpeg=media.FFMPEG, ffmpeg_version=media.ffmpeg_version(),
                    video_exts=sorted(media.VIDEO_EXTS), image_exts=sorted(media.IMAGE_EXTS),
+                   video_formats=[dict(id=k, ext=v[0], codec=v[1], name=v[2], desc=v[3], available=media.format_available(k))
+                                  for k, v in media.VIDEO_FORMATS.items()],
                    python=sys.version.split()[0])
 
 
@@ -994,6 +998,37 @@ def _job_update(job, **kw):
         job.update(kw)
 
 
+def picture_changes(s) -> bool:
+    """Does any chosen tool change the pictures/frames? (If not, videos can often be copied without any loss.)"""
+    t = s["tasks"]
+    return bool(t.get("trim") or t.get("crop") or t.get("resize") or t.get("fps") or adjust_of(s))
+
+
+def video_plan(src, s) -> tuple:
+    """(extension, codec, copy) for one video: copy = the video data goes into the new file unchanged."""
+    if only_join(s):
+        return media.output_ext("video", src, s, copy=True), (media.media_info(src).get("codec") or "h264"), True
+    if s["background"] == "transparent" and s["tasks"].get("crop"):
+        return "." + s["transparent_video_format"], "alpha", False
+    ext, codec = media.video_target(s.get("video_format", "mp4"), src)
+    copy = not picture_changes(s) and media.can_copy(src, ext, codec)
+    return ext, codec, copy
+
+
+def result_info(kind, dst: Path) -> dict:
+    """What the new file really is (read back from the file)."""
+    try:
+        if kind == "video":
+            i = media.video_info(dst)
+            return dict(w=i["size"][0] if i.get("size") else None, h=i["size"][1] if i.get("size") else None,
+                        fps=i.get("fps"), duration=i.get("duration"), codec=i.get("codec"), audio=i.get("audio"),
+                        bytes=dst.stat().st_size, ext=dst.suffix.lower())
+        with Image.open(dst) as im:
+            return dict(w=im.width, h=im.height, bytes=dst.stat().st_size, ext=dst.suffix.lower(), mode=im.mode)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def adjust_of(s) -> dict | None:
     """The picture adjustments of these settings (None: task off or nothing changed)."""
     if not s["tasks"].get("adjust"):
@@ -1013,7 +1048,10 @@ def _run_job(job, s, folder: Path, out_dir: Path):
         if job["kind"] == "image":
             media.process_image(src, dst, job["roi"], tuple(job["size"]), job["canvas"], s["background"],
                                 s["jpeg_quality"], post=job["post"], adjust=adjust_of(s))
-            _job_update(job, status="done", progress=1.0, text="done", finished=time.time())
+            _job_update(job, status="done", progress=1.0, text="done", finished=time.time(),
+                        result=result_info("image", dst),
+                        quality=media.quality_verdict("image", False, None, image_ext=dst.suffix.lower(),
+                                                      jpeg_quality=s["jpeg_quality"]))
             return
         def prog(frac, text):
             _job_update(job, progress=round(frac, 4), text=text)
@@ -1021,9 +1059,13 @@ def _run_job(job, s, folder: Path, out_dir: Path):
             src, dst, job["roi"], tuple(job["size"]), job["canvas"], job["fps"], s["background"],
             s["crf"], s["preset"], s["hwaccel"], s["audio"], work_dir=out_dir / "_logs",
             log_path=out_dir / "_logs" / (tag + ".log"), progress=prog, cancel=RUN.cancel, procs=RUN.procs,
-            post=job["post"], copy=job.get("copy", False), adjust=adjust_of(s), windows=job.get("windows"))
+            post=job["post"], copy=job.get("copy", False), adjust=adjust_of(s), windows=job.get("windows"),
+            codec=job.get("codec") or "h264")
         if ok:
-            _job_update(job, status="done", progress=1.0, text=f"done · {mode}", finished=time.time())
+            _job_update(job, status="done", progress=1.0, text=f"done · {mode}", finished=time.time(),
+                        result=result_info("video", dst),
+                        quality=media.quality_verdict("video", job.get("copy", False), job.get("codec"), s["crf"],
+                                                      image_ext=dst.suffix.lower()))
         elif RUN.cancel.is_set():
             _job_update(job, status="cancelled", text="cancelled")
         else:
@@ -1047,10 +1089,11 @@ def _write_params(folder, out_dir, jobs, s):
             joined = dict(parts=j["parts"], note="the parts were played one after the other; part_start_s = where "
                           "each part starts in the joined video (time 0 = start of the first part)")
         if j.get("copy"):
-            params["files"][j.get("key", j["name"])] = dict(output=j["output"], tasks=s["tasks"], joined=joined,
-                                              how="parts copied one after the other, nothing re-encoded "
-                                                  "(pictures, frame rate and size unchanged)",
-                                              processed=time.strftime("%Y-%m-%d %H:%M:%S"))
+            params["files"][j.get("key", j["name"])] = dict(
+                output=j["output"], tasks=s["tasks"], joined=joined, result=j.get("result"), quality=j.get("quality"),
+                how=("parts copied one after the other" if joined else "video data copied into the new file") +
+                    ", nothing re-encoded (pictures, frame rate and size unchanged, no quality loss)",
+                processed=time.strftime("%Y-%m-%d %H:%M:%S"))
             continue
         x0, y0, w, h = media.crop_box(j["roi"])
         sw, sh = j["size"]
@@ -1073,6 +1116,8 @@ def _write_params(folder, out_dir, jobs, s):
             frame_selection=(f"original frame on screen at every 1/{j['fps']:g} s (last frame at or before each tick, "
                              f"first frame kept: result frame n = original frame at n/fps); no blending or interpolation"
                              if j["kind"] == "video" and j["fps"] else None),
+            saved_as=dict(codec=j.get("codec"), quality_number=s["crf"] if j["kind"] == "video" else s["jpeg_quality"]),
+            quality=j.get("quality"), result=j.get("result"),
             processed=time.strftime("%Y-%m-%d %H:%M:%S"))
         if joined:
             params["files"][j.get("key", j["name"])]["joined"] = joined
@@ -1157,12 +1202,19 @@ def predict():
     durs = [sum(b - a for a, b in w) if w else before["duration"] for _, w, _ in outs]
     x0, y0, cw, ch = media.crop_box(roi) if roi else (0, 0, W, H)
     ext = Path(outs[0][0]).suffix.lstrip(".")
+    if kind == "video":
+        _, vcodec, vcopy = video_plan(src, s)
+        codec_out = before["codec"] if vcopy else ("prores" if vcodec == "alpha" and ext == "mov"
+                                                   else "vp9" if vcodec == "alpha" else vcodec)
+        quality = media.quality_verdict("video", vcopy, vcodec, s["crf"], image_ext="." + ext)
+    else:
+        vcopy, codec_out = False, ext
+        quality = media.quality_verdict("image", False, None, image_ext="." + ext, jpeg_quality=s["jpeg_quality"])
     after = dict(kind=kind, w=aw, h=ah, scaled=list(pl.get("size") or (cw, ch)), area=[cw, ch],
                  area_shape=(roi or {}).get("shape", "full"), canvas=bool(pl.get("canvas")), fps=fps_out,
-                 durations=durs, results=[o for o, _, _ in outs], ext=ext,
-                 codec=(before["codec"] if P["copy"] else ("prores" if ext == "mov" and s["background"] == "transparent"
-                        else "vp9" if ext == "webm" else "h264")) if kind == "video" else ext,
-                 audio=bool(before["audio"] and s.get("audio")), copy=P["copy"])
+                 durations=durs, results=[o for o, _, _ in outs], ext=ext, codec=codec_out,
+                 audio=bool(before["audio"] and s.get("audio")), copy=vcopy, quality=quality,
+                 pictures_changed=picture_changes(s))
     # picture: a frame (start of the first kept window, else a third into the video) made like the result
     w0 = outs[0][1][0][0] if outs[0][1] else ((before["duration"] or 0) / 3 if kind == "video" else 0)
     token = uuid.uuid4().hex[:12]
@@ -1241,11 +1293,12 @@ def process():
         kind = media.media_kind(src)
         pl = plan.get(n) or dict(size=(0, 0), post=None, canvas=None)
         outs = outputs_for(src, kind, s, cuts, copy, n, stems[n])
+        vcodec, vcopy = (video_plan(src, s)[1:] if kind == "video" else (None, False))
         for output, wins, wlabel in outs:
             job = dict(id=uuid.uuid4().hex[:8], name=n, kind=kind, output=output, roi=roi, size=list(pl["size"]),
                        post=list(pl["post"]) if pl["post"] else None, canvas=list(pl["canvas"]) if pl["canvas"] else None,
-                       fps=fps if kind == "video" else None, status="queued", progress=0.0, text="waiting", copy=copy,
-                       windows=wins, key=n if len(outs) == 1 else f"{n} [{wlabel}]")
+                       fps=fps if kind == "video" else None, status="queued", progress=0.0, text="waiting", copy=vcopy,
+                       codec=vcodec, windows=wins, key=n if len(outs) == 1 else f"{n} [{wlabel}]")
             if isinstance(src, media.Joined):
                 job.update(label=src.key[: -len(media.JOIN_SUFFIX)], parts=[dict(name=p["name"], part_start_s=p["start"], duration_s=p["duration"])
                                                    for p in media.media_info(src)["parts"]])

@@ -263,8 +263,13 @@ function explain() {
   const vid = tr ? (s.transparent_video_format === "mov"
       ? "Videos are saved as <b>ProRes 4444 (.mov)</b>: practically lossless, full colour, transparency kept (big files)."
       : "Videos are saved as <b>VP9 (.webm)</b>: compressed (slight loss), transparency kept.")
-    : `Videos are re-encoded once as <b>H.264 (MP4)</b> at quality ${s.crf}: a slight compression loss (hard to see at 20 or
-       lower) and colour stored at half resolution (4:2:0, as in almost every video).`;
+    : (() => { const f = vfOf(s.video_format || "mp4");
+        const lossless = f.codec === "ffv1", pr = f.codec === "prores";
+        return (picChanges(s) ? "" : "Videos already in the chosen format are <b>copied without any loss</b>. ") +
+          (lossless ? "Otherwise they are stored with <b>FFV1</b>: lossless – every pixel exactly as processed (very big files)."
+          : pr ? "Otherwise they are stored as <b>ProRes 422 HQ</b>: practically lossless (very big files)."
+          : `Otherwise they are compressed once (${esc(f.name)}) at quality ${s.crf}: ${qualityWords(s.crf)}; colour is stored at half
+            resolution (4:2:0, as in almost every video).`); })();
   const fmt = s.image_format === "same" ? "in their original type" : "as " + s.image_format.toUpperCase();
   const lossy = ["jpg", "webp"].includes(s.image_format) ? ` – slightly lossy (quality ${s.jpeg_quality})`
     : s.image_format === "same" ? " (PNG/TIFF lossless, JPEG/WebP at quality " + s.jpeg_quality + ")" : " – lossless";
@@ -274,7 +279,7 @@ function explain() {
       ${s.audio ? "Sound is kept (copied too)." : "Sound is removed."} Your original files are never touched.`);
     return;
   }
-  $("#howSave").innerHTML = HT(`${vid} ${s.audio ? "Sound is kept (re-encoded)." : "Sound is removed."} Images are saved ${fmt}${lossy}.
+  $("#howSave").innerHTML = HT(`${vid} ${s.audio ? "Sound is kept." : "Sound is removed."} Images are saved ${fmt}${lossy}.
     Nothing else is changed: no colour correction, no denoising, no sharpening. Your original files are never touched.`);
 }
 
@@ -1277,11 +1282,29 @@ $("#btnCopyGo").onclick = async () => {
 // ============================================================================ settings
 const NUM = ["out_w", "out_h", "crf", "jpeg_quality", "parallel", "preview_n", "percent", "fps",
   "brightness", "contrast", "gamma", "saturation"];
-const SEL = ["scale_mode", "transparent_video_format", "image_format", "no_roi", "preset", "exact_fit"];
+const SEL = ["scale_mode", "transparent_video_format", "image_format", "no_roi", "preset", "exact_fit", "video_format"];
 const CHK = ["uniform", "audio", "hwaccel", "allow_upscale", "grayscale"];   // (redoing earlier results is chosen at the Review step)
 const colorToHex = (c) => { const x = document.createElement("canvas").getContext("2d"); x.fillStyle = "#000"; x.fillStyle = c; return x.fillStyle; };
 
+const VF = () => (S.sys && S.sys.video_formats) || [];
+const vfOf = (id) => VF().find((f) => f.id === id) || { name: "MP4 · H.264", desc: "", codec: "h264", ext: ".mp4" };
+function fillFormats() {
+  const sel = $("#s_video_format");
+  if (sel.options.length || !VF().length) return;
+  sel.innerHTML = VF().map((f) => `<option value="${f.id}" ${f.available ? "" : "disabled"}>${esc(f.name)}${f.available ? "" : " (not in this ffmpeg)"}</option>`).join("");
+}
+// is any tool changing the pictures? (if not, videos already in the chosen codec are copied without loss)
+const picChanges = (s) => { const t = s.tasks || {}; return !!(t.trim || t.crop || t.resize || t.fps || (t.adjust && adjText(s))); };
+function fmtExplain(s) {
+  const f = vfOf(s.video_format || "mp4"), CN = { h264: "H.264", hevc: "H.265", prores: "ProRes", ffv1: "FFV1", vp9: "VP9", mjpeg: "Motion JPEG" };
+  if (s.video_format === "same") return `<b>${esc(f.name)}</b> – ${esc(f.desc)}.` + (picChanges(s) ? " The pictures are compressed once more in the same video format."
+    : " Nothing about the pictures changes, so videos are copied <b>without any loss</b>.");
+  return `<b>${esc(f.name)}</b> – ${esc(f.desc)}.` + (picChanges(s)
+    ? ` Because the pictures change, every video is compressed once as ${CN[f.codec] || f.codec}.`
+    : ` Videos that already use ${CN[f.codec] || f.codec} are only put into the new file type – <b>no loss</b>; others are compressed once as ${CN[f.codec] || f.codec}.`);
+}
 function fillSettings(s) {
+  fillFormats();
   NUM.forEach((k) => ($("#s_" + k).value = s[k]));
   SEL.forEach((k) => ($("#s_" + k).value = s[k]));
   CHK.forEach((k) => ($("#s_" + k).checked = !!s[k]));
@@ -1424,6 +1447,15 @@ function renderReview() {
 }
 
 // ---------------------------------------------------------------- step 5: done
+// what a new file really is (read back from it), and what saving did to the quality
+function resultLine(j) {
+  const r = j.result || {}, q = j.quality || {}, CN = { h264: "H.264", hevc: "H.265", prores: "ProRes", ffv1: "FFV1", vp9: "VP9", mjpeg: "Motion JPEG" };
+  const bits = [r.w ? `${r.w} × ${r.h}` : "", r.fps ? fmtN(r.fps) + " fps" : "", r.duration != null && j.kind === "video" ? fmtDur(r.duration) : "",
+    (r.ext || "").replace(".", "").toUpperCase() + (r.codec ? " · " + (CN[r.codec] || r.codec) : ""), j.kind === "video" ? (r.audio ? "sound" : "no sound") : "",
+    r.bytes ? fmtBytes(r.bytes) : ""].filter(Boolean);
+  const lvl = { none: "no loss", lossless: "no loss", tiny: "practically no loss", small: "small loss", medium: "some loss" }[q.level] || "";
+  return `${bits.join(" · ")} ${lvl ? `<span class="qb ${q.level}" title="${esc(q.text || "")}">${lvl}</span>` : ""}${j.copy ? '<span class="muted">copied, not re-compressed</span>' : ""}`;
+}
 function renderDone() {
   const r = S.lastResult; if (!r) return;
   const c = (st) => r.jobs.filter((j) => j.status === st).length;
@@ -1447,7 +1479,8 @@ function renderDone() {
     </div>
     <div class="donelist">${r.jobs.map((j) => `<div class="drow ${j.status}">
       <span>${ficon(j)}</span><span class="dn">${esc(j.label || j.name)}${j.parts ? ` <small class="muted">(${j.parts.length} parts)</small>` : ""} → ${esc(j.output)}</span>
-      <span class="ds">${label[j.status] || j.status}${j.status === "failed" ? ": " + esc(j.text || "") : ""}</span></div>`).join("")}</div>
+      <span class="ds">${label[j.status] || j.status}${j.status === "failed" ? ": " + esc(j.text || "") : ""}</span>
+      ${j.status === "done" && j.result ? `<span class="dres">${resultLine(j)}</span>` : ""}</div>`).join("")}</div>
     <p class="small muted" style="margin-top:12px">The crop, scale and methods used for each file are saved in
       <code>processing_params.json</code> in the results folder.</p>`;
   $("#dnShow").onclick = () => api("/api/reveal", { path: out }).catch((e) => toast(e.message, true));
@@ -1663,12 +1696,22 @@ function effects(s) {
   if (t.adjust && adjText(s)) add("look", adjText(s), "Adjust",
     "Each pixel's brightness and colour value is changed by the same formula: brightness adds or removes light everywhere, contrast spreads the values away from mid-grey, midtones lighten or darken the greys while black and white stay, colour sets how saturated it is. Nothing moves, nothing is blurred or sharpened.");
   if (!onlyJoinS(s) && anyTaskS(s)) {
-    const transp = s.background === "transparent" && t.crop;
-    add("file", transp ? "MOV/WebM with transparency" : `MP4 – plays everywhere · quality: ${qualityWords(s.crf).split(" – ")[0]}`, t.adjust ? "Convert" : "Saving",
-      (transp ? "Videos are saved as .mov (ProRes 4444) or .webm (VP9): file types that can store see-through areas, for slides and editing. They are bigger files. "
-        : "<b>MP4</b> is the file type – it plays on every computer, phone, web browser, in PowerPoint and in DeepLabCut. Inside it the pictures are stored with <b>H.264</b>, the most widely supported video format. ") +
-      `Videos are always stored compressed – your camera already did it (GoPros use H.265). Because CropKit changes the pictures, it has to compress them again, <b>once</b>, when it saves. The <b>quality number</b> says how strongly: lower = better and bigger files – 18 looks identical to the original, 23 is the usual standard, 28 is visibly softer. Yours is <b>${s.crf}: ${qualityWords(s.crf)}</b> (change it under Settings → Save). Compression only drops details the eye hardly notices; it never moves, crops or rescales anything.` +
-      ` Sound is ${s.audio ? "kept" : "removed"}.` + (s.image_format && s.image_format !== "same" ? ` Images are saved as ${s.image_format.toUpperCase()}${s.image_format === "png" ? " (no quality loss)" : ""}.` : " Images keep their file type."));
+    const transp = s.background === "transparent" && t.crop, f = vfOf(s.video_format || "mp4"), ch = picChanges(s);
+    const CN = { h264: "H.264", hevc: "H.265 (HEVC)", prores: "ProRes", ffv1: "FFV1", vp9: "VP9", mjpeg: "Motion JPEG" };
+    const cn = CN[f.codec] || "the original format";
+    const short = transp ? "MOV/WebM with transparency"
+      : s.video_format === "same" ? (ch ? "same file type · compressed once" : "same file type · copied, no loss")
+      : f.codec === "ffv1" ? `${f.name} – no loss` : f.codec === "prores" ? `${f.name} – practically no loss`
+      : ch ? `${f.name} · compressed once, ${qualityWords(s.crf).split(" – ")[0]}` : `${f.name} · no loss if already ${cn}`;
+    const what = transp ? "Videos are saved as .mov (ProRes 4444) or .webm (VP9): file types that can store see-through areas, for slides and editing. They are bigger files. "
+      : s.video_format === "same" ? "Each video keeps its file type and video format. "
+      : `<b>${esc(f.name.split(" · ")[0])}</b> is the file type; inside it the pictures are stored with <b>${cn}</b> – ${esc(f.desc)}. `;
+    const how = f.codec === "ffv1" ? "FFV1 is <b>lossless</b>: every pixel of the result is stored exactly – nothing at all is lost, but the files are very big."
+      : f.codec === "prores" ? "ProRes 422 HQ keeps <b>practically all detail</b> – meant for video editing; the files are very big."
+      : (ch ? "" : `<b>No loss where possible:</b> nothing about the pictures changes, so a video that is already ${cn} is just put into the new file type – the video data is copied unchanged. Only videos in another format have to be compressed. `) +
+        `Videos are always stored compressed – your camera already did it. When CropKit has to compress, it does it <b>once</b>; the <b>quality number</b> says how strongly: lower = better and bigger files – 18 looks identical to the original, 23 is the usual standard, 28 is visibly softer. Yours is <b>${s.crf}: ${qualityWords(s.crf)}</b>. Compression only simplifies details the eye hardly notices; it never moves, crops or rescales anything.`;
+    add("file", short, t.adjust ? "Convert" : "Saving", what + how + ` Sound is ${s.audio ? "kept" : "removed"}.` +
+      (s.image_format && s.image_format !== "same" ? ` Images are saved as ${s.image_format.toUpperCase()}${["png", "tif"].includes(s.image_format) ? " (no quality loss)" : " (small loss)"}.` : " Images keep their file type."));
   }
   return e;
 }
@@ -1759,9 +1802,14 @@ async function loadBA(name) {
   row("🎨 Brightness & colours", "as filmed", adjText(s), t.adjust && adjText(s) ? "Adjust" : "");
   const CODEC = { h264: "H.264", hevc: "H.265/HEVC", prores: "ProRes", vp9: "VP9", mpeg4: "MPEG-4", mjpeg: "Motion JPEG" };
   const cname = (c) => CODEC[c] || (c || "").toUpperCase();
-  row("💾 File & quality", `${b.ext.toUpperCase()} file${vid ? ` (${cname(b.codec)})` + (b.audio ? ", with sound" : "") : ""}`,
-    a.copy ? "" : `${a.ext.toUpperCase()} file${vid ? ` (${cname(a.codec)}), compressed once – quality ${s.crf}: ${qualityWords(s.crf)}` + (a.audio ? ", with sound" : ", no sound") : ""}` +
-      `<br><span class="muted small">→ ${a.results.map(esc).join(", ")}</span>`, a.copy ? "" : (t.adjust ? "Convert" : "Saving"));
+  const sameFile = a.ext === b.ext && a.copy;
+  row("💾 File", `${b.ext.toUpperCase()} file${vid ? ` (${cname(b.codec)})` + (b.audio ? ", with sound" : "") : ""}`,
+    `${a.ext.toUpperCase()} file${vid ? ` (${cname(a.codec)})` + (a.audio ? ", with sound" : ", no sound") : ""}` +
+      `<br><span class="muted small">→ ${a.results.map(esc).join(", ")}</span>`, sameFile ? "" : (t.adjust ? "Convert" : "Saving"));
+  const q = a.quality || {};
+  rows.push(`<tr class="${q.level === "none" || q.level === "lossless" ? "same" : "chg"} qrow" data-k="file"><td>✨ Quality</td>
+    <td>as filmed</td><td class="after"><span class="qb ${q.level}">${{ none: "no loss", lossless: "no loss", tiny: "practically none", small: "small loss", medium: "some loss" }[q.level] || ""}</span>${esc(q.text || "")}</td>
+    <td class="by">${q.level === "none" || q.level === "lossless" ? "" : (t.adjust ? "Convert" : "Saving")}</td></tr>`);
   $("#baTab").innerHTML = rows.join("");
   const info = $("#baInfo"), E = effects(s);
   $$("#baTab tr[data-k]").forEach((tr) => (tr.onclick = () => {
@@ -1790,6 +1838,10 @@ function applyTasks() {
   $("#cardResize").classList.toggle("hidden", !t.resize);
   $("#cardFps").classList.toggle("hidden", !t.fps);
   $("#cardAdjust").classList.toggle("hidden", !t.adjust);
+  const fb = $("#fmtBox"), dest = t.adjust ? $("#fmtHolderAdj") : $("#fmtHolder");
+  if (fb.parentElement !== dest) dest.appendChild(fb);
+  fb.classList.toggle("hidden", onlyJoin() || (s.background === "transparent" && t.crop));
+  $("#fmtDesc").innerHTML = fmtExplain(s);
   const exact = t.resize && s.resize_mode === "exact", fit = t.resize && s.resize_mode === "fit";
   document.body.classList.toggle("joinonly", onlyJoin());
   // the size of the results: with Crop it's chosen in the Crop card ("just the area" / "same frame"); without Crop the
@@ -1921,7 +1973,7 @@ const RECIPES = {
               uniform: false, fps: 30, background: "black", image_format: "same", crf: 23 },
             "Smaller videos: max 1280 × 720, 30 fps, no crop"],
   mp4: [{ tasks: { crop: false, resize: false, fps: false, adjust: true }, brightness: 0, contrast: 1, gamma: 1, saturation: 1,
-          grayscale: false, uniform: false, background: "black", crf: 20 },
+          grayscale: false, uniform: false, background: "black", crf: 20, video_format: "mp4", audio: true },
         "Convert to MP4: MOV, AVI, HEVC… → MP4 (H.264), picture unchanged"],
   fpsonly: [{ tasks: { crop: false, resize: false, fps: true, adjust: false }, fps: 10, uniform: false, background: "black" },
             "Only frame rate: 10 fps, picture unchanged"],
