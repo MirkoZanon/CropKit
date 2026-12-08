@@ -401,3 +401,5 @@ body.joinonly .notjoin { display: none; }
 .cutempty { color: var(--muted); font-size: 13px; padding: 4px 2px; }
 .cutfoot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 #trimMode label span { white-space: nowrap; padding: 6px 12px; }
+#cutFull.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.cutbusy { background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 6px; }

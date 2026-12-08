@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.11.1
+- **Cut in time is now frame-exact in every case** (checked frame by frame at 30 and 59.94 fps): the start frame you
+  mark is always the first frame kept and the end frame is never included – also for one-frame windows, windows at the
+  very start or end, and frame times that don't round evenly (e.g. frame 119 = 3.9667 s). Before, a single window could
+  start one frame late or repeat a frame. Cutting always works on the original full-resolution, full-frame-rate video;
+  long videos are only read around the windows.
+- The Cut step preview shows exactly the frame you mark (a quick "≈" preview while you move, then the exact frame), and
+  **🔍 Full res** shows it at the original resolution.
+- **Frame rate**: frames are now picked from the very first frame (result frame n = original frame at n/fps). Before,
+  e.g. 30 → 10 fps kept frames 1, 4, 7… instead of 0, 3, 6…. With a cut, the first kept frame is your start frame.
+
 ## 1.11.0
 - **Cut in time** – a new tool on Home (next to Join): keep only the time windows you choose.
   - Its own step after Files: scrub through each video (slider, click on the time bar, ← → one frame, Shift ± 1 s),

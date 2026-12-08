@@ -152,7 +152,8 @@ Settings are remembered in `~/.cropkit/settings.json`.
   ~1 px. Outside = background colour or transparent.
 - **Resize**: shrinking uses **area averaging** (each new pixel = plain average of the original pixels it covers – no
   sharpening, nothing invented); enlarging uses **bicubic** interpolation. Same method for images and videos.
-- **Frame rate**: frames are **picked, never blended** – the original frame nearest to every 1/fps second is kept
+- **Frame rate**: frames are **picked, never blended** – the original frame on screen at every 1/fps second is kept,
+  starting with the first (result frame n = original frame at n/fps)
   (60 → 10 fps keeps every 6th frame); kept frames are unchanged and the duration stays the same.
 - **Saving**: videos are encoded once (H.264 at the chosen quality, 4:2:0 colour; ProRes 4444 / VP9 when transparent);
   images PNG/TIFF lossless, JPEG/WebP slightly lossy. No colour correction, denoising or sharpening.

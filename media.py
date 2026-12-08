@@ -243,8 +243,10 @@ def video_info(path) -> dict:
             size = size[::-1]
     has_audio = bool(re.search(r"Stream #\d+:\d+.*?: Audio:", txt))
     m = re.search(r"creation_time\s*:\s*(\S+)", txt)
+    st = re.search(r"Duration:.*?start:\s*(-?\d+(?:\.\d+)?)", txt)
     return {"kind": "video", "duration": dur, "fps": fps, "codec": codec, "pix_fmt": pix,
-            "size": size, "audio": has_audio, "created": m.group(1) if m else None}
+            "size": size, "audio": has_audio, "created": m.group(1) if m else None,
+            "start": float(st.group(1)) if st else 0.0}
 
 
 def media_info(path) -> dict:
@@ -440,7 +442,7 @@ def clean_windows(windows, duration=None) -> list:
         a = max(a, 0.0)
         if duration:
             b = min(b, float(duration))
-        if b - a >= 0.04:
+        if b - a >= 0.005:          # at least one frame
             out.append([round(a, 3), round(b, 3)])
     out.sort()
     merged = []
@@ -737,10 +739,12 @@ def build_filter(roi, size, canvas, fps, masked, background, after_fps=None, pix
     chain = []
     hw = ["hwdownload", "format=p010le" if pix_fmt and "10" in pix_fmt else "format=nv12"] if after_fps == "hwdownload" else []
     if select:          # several time windows joined: keep only their frames, then restart the clock without gaps
-        chain += hw + [f"select='{select}'", "setpts=N/FRAME_RATE/TB"] + ([f"fps={fps}"] if fps else [])
+        chain += hw + [f"select='{select}'", "setpts=N/FRAME_RATE/TB"] + ([f"fps=fps={fps}:round=up"] if fps else [])
     else:
         if fps:
-            chain.append(f"fps={fps}")
+            # round=up: for every 1/fps tick the original frame shown at that moment (the last one at or before it),
+            # so output frame n = original frame at time n/fps, starting with the very first frame
+            chain.append(f"fps=fps={fps}:round=up")
         chain += hw
     if p > 0:
         chain.append(f"pad=iw+{2 * p}:ih+{2 * p}:{p}:{p}:{hexcol}")
@@ -825,14 +829,20 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
     # several windows joined into one video = keep only the frames inside them (select), sound likewise
     windows = clean_windows(windows, dur or None) if windows else None
     select = audio_filter = None
-    if windows and len(windows) == 1:
-        a, b = windows[0]
-        src_args = ["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", *src_args]
-        dur = b - a
-    elif windows:
-        # start included, end excluded (like one window); 0.5 ms margin against rounding of frame times
-        select = "+".join(f"gte(t,{a - 0.0005:.4f})*lt(t,{b - 0.0005:.4f})" for a, b in windows)
+    # Window times are frame times (frame k at k/fps), stored to the ms – e.g. frame 119 at 30 fps = 3.96667 s -> 3.967.
+    # Frames are kept by their ORIGINAL time stamps (-copyts): every boundary is moved back by half a frame, so it falls
+    # between two frames – the start frame is always kept, the end frame always left out, at any frame rate.
+    # A quick jump to 2 s before the first window avoids decoding the whole beginning of long videos.
+    copyts = []
+    if windows:
+        half = 0.5 / info["fps"] if info.get("fps") else 0.0005
+        t0 = info.get("start") or 0.0          # time stamp of the first frame (0 for nearly all files)
+        select = "+".join(f"gte(t,{t0 + max(a - half, 0):.6f})*lt(t,{t0 + b - half:.6f})" for a, b in windows)
         audio_filter = f"aselect='{select}',asetpts=N/SR/TB"
+        seek = max(windows[0][0] - 2.0, 0.0)
+        read = windows[-1][1] - seek + 1.0           # and stop reading 1 s after the last window
+        src_args = [*(["-ss", f"{seek:.3f}"] if seek > 0 else []), "-t", f"{read:.3f}", *src_args]
+        copyts = ["-copyts"]
         dur = sum(b - a for a, b in windows)
 
     def run(name, in_args, after_fps):
@@ -846,7 +856,7 @@ def process_video(src, dst, roi, size, canvas, fps=None, background="black", crf
                                  info["pix_fmt"], post, adjust, select)
             if keep_audio and audio_filter:
                 graph += f";[0:a:0]{audio_filter}[aout]"
-            cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-progress", "pipe:1", *in_args,
+            cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-progress", "pipe:1", *copyts, *in_args,
                    *src_args, *(["-i", str(mask)] if mask else []), "-filter_complex", graph,
                    "-map", "[out]", *((["-map", "[aout]"] if audio_filter else ["-map", "0:a:0?"]) if keep_audio else []),
                    *encoder_args(ext, crf, preset, keep_audio), str(tmp)]

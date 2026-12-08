@@ -94,8 +94,8 @@ window.INFO = {
     MP4 and JPEG can't store transparency, so transparent videos become <b>.mov</b> or <b>.webm</b> and images <b>.png</b>.</p>`,
   transparent_format: `<p><b>.mov (ProRes 4444)</b>: opens in Keynote, Final Cut, Premiere, After Effects, DaVinci. Large files, top quality.</p>
     <p><b>.webm (VP9)</b>: for web pages and browsers; small files. Not supported by Keynote.</p>`,
-  fps: `<p>Frames per second of the new videos. Frames are only <b>picked</b> – the one closest to every 1/fps second – never
-    blended (e.g. 60 → 10 keeps every 6th frame). Videos that already have fewer frames are not changed.</p>
+  fps: `<p>Frames per second of the new videos. Frames are only <b>picked</b> – the one on screen at every 1/fps second, starting with
+    the first frame – never blended (e.g. 60 → 10 keeps every 6th frame). Videos that already have fewer frames are not changed.</p>
     <p>For position tracking 10–15 fps is usually enough.</p>`,
   crf: `<p>MP4 quality (x264 "CRF"): <b>lower = better quality, bigger files</b>. 18 is visually lossless, 20 is a good default,
     23–26 gives small files.</p>`,
@@ -208,8 +208,8 @@ window.HELP = [
       <li>Images and videos use exactly the same methods.</li>
     </ul>
     <h3>⏱ Frame rate</h3>
-    <p>Frames are only <b>picked, never blended or interpolated</b>. For every 1/fps second the original frame closest to that
-    moment is kept; the others are dropped. 60 → 10 fps keeps every 6th frame; 60 → 30 every 2nd; 60 → 25 alternates gaps
+    <p>Frames are only <b>picked, never blended or interpolated</b>. For every 1/fps second the original frame on screen at that
+    moment is kept (the first frame is always kept, so result frame n = original frame at time n/fps); the others are dropped. 60 → 10 fps keeps every 6th frame; 60 → 30 every 2nd; 60 → 25 alternates gaps
     of 2 and 3 frames so the timing stays right. The kept frames are unchanged and the video lasts exactly as long as before.
     A video that already has fewer frames per second than you ask for is left as it is.</p>
     <h3>💾 Saving</h3>

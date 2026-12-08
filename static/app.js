@@ -250,8 +250,8 @@ function explain() {
   if (src && tgt && tgt >= src - 0.01) f = `This video already has ${fmtN(src)} fps – its frames are kept as they are.`;
   else {
     const ratio = src && tgt ? src / tgt : null;
-    f = `Frames are only <b>picked, never blended or interpolated</b>: for every 1/${fmtN(tgt)} s, the original frame closest to that
-      moment is kept and the others are dropped` + (ratio ? ` – here about 1 of every ${fmtN(ratio)} frames (${fmtN(src)} → ${fmtN(tgt)} fps)` : "") +
+    f = `Frames are only <b>picked, never blended or interpolated</b>: for every 1/${fmtN(tgt)} s, the original frame on screen at that
+      moment is kept (starting with the first frame) and the others are dropped` + (ratio ? ` – here about 1 of every ${fmtN(ratio)} frames (${fmtN(src)} → ${fmtN(tgt)} fps)` : "") +
       `. Kept frames are not changed and the video lasts exactly as long as before.`;
     if (ratio && Math.abs(ratio - Math.round(ratio)) > 0.05)
       f += ` Because ${fmtN(src)} ÷ ${fmtN(tgt)} isn't a whole number, the gap between kept frames alternates (e.g. ${Math.floor(ratio)}, ${Math.ceil(ratio)}, ${Math.floor(ratio)}…) so the timing stays right.`;
@@ -642,7 +642,7 @@ async function renderCut() {
       <span class="fname" title="${esc(f.name)}">${esc(f.label || f.name)}</span>
       <span class="small muted">${(f.cuts || []).length ? f.cuts.length + "×" : "whole"}</span></li>`).join("") ||
     '<li class="muted small">No videos selected.</li>';
-  $$("#cutList li[data-n]").forEach((li) => (li.onclick = () => { S.cut = { name: li.dataset.n, t: 0, pend: null }; renderCut(); }));
+  $$("#cutList li[data-n]").forEach((li) => (li.onclick = () => { S.cut = { name: li.dataset.n, t: 0, pend: null, full: S.cut.full }; renderCut(); }));
   const n = vids.filter((f) => (f.cuts || []).length).length;
   $("#cutSummary").textContent = `${n} of ${vids.length} cut`;
   $(`input[name=trim_mode][value=${S.settings.trim_mode || "separate"}]`).checked = true;
@@ -674,10 +674,15 @@ function cutShow(t, exact = false) {
   if (pend != null) { const a = Math.min(pend, t), b = Math.max(pend, t); $("#tlPend").style.left = pc(a); $("#tlPend").style.width = `calc(${pc(b)} - ${pc(a)})`; }
   $("#cutEnd").disabled = pend == null || Math.abs(t - pend) < 1 / cutFps();
   $("#cutStart").textContent = pend == null ? "⟦ Start here" : "⟦ Start here (again)";
+  // the picture asked for is the frame AT time t: ask a bit before it (frame times like 3.96667 s don't round evenly)
   const img = $("#cutImg"), load = (fast) => {
-    $("#cutBusy").classList.remove("hidden");
-    img.onload = img.onerror = () => $("#cutBusy").classList.add("hidden");
-    img.src = "/api/frame?" + qs({ folder: S.folder, name: f.name, t: t.toFixed(3), w: 960, fast: fast ? 1 : 0 });
+    const busy = $("#cutBusy");
+    busy.textContent = fast ? "≈ quick preview – exact frame coming…" : "loading the exact frame…";
+    busy.classList.remove("hidden");
+    img.onload = () => { if (!fast) busy.classList.add("hidden"); else busy.textContent = "≈ quick preview (nearest keyframe)"; };
+    img.onerror = () => busy.classList.add("hidden");
+    img.src = "/api/frame?" + qs({ folder: S.folder, name: f.name, t: Math.max(0, t - 0.4 / cutFps()).toFixed(4),
+                                   w: S.cut.full ? 0 : 960, fast: fast ? 1 : 0 });
   };
   clearTimeout(cutTimer);
   if (exact) load(false);
@@ -710,6 +715,7 @@ async function saveCuts(wins, name = S.cut.name) {
 }
 $("#cutSlider").addEventListener("input", (e) => cutShow(+e.target.value));
 $("#timeline").addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(); cutShow(((e.clientX - r.left) / r.width) * cutDur()); });
+$("#cutFull").onclick = () => { S.cut.full = !S.cut.full; $("#cutFull").classList.toggle("on", S.cut.full); cutShow(S.cut.t, true); };
 $("#cutM1s").onclick = () => cutShow(S.cut.t - 1);
 $("#cutP1s").onclick = () => cutShow(S.cut.t + 1);
 $("#cutM1f").onclick = () => cutShow(S.cut.t - 1 / cutFps(), true);
@@ -1222,7 +1228,7 @@ function renderReview() {
       cut.length ? (sep ? "each window becomes its own video (name_start-end.mp4)" : "the windows of a video are put one after the other in one video (name_cut.mp4)") +
         " · cut exactly at the frames you chose" + (nv > cut.length ? ` · ${nv - cut.length} video${nv - cut.length === 1 ? " stays" : "s stay"} whole` : "") : ""]);
   }
-  if (t.fps) lines.push(["⏱", `Frame rate → ${s.fps} fps`, "frames are picked (the one closest to every 1/" + s.fps + " s), never blended" + (nv ? "" : " · no videos selected, nothing to change")]);
+  if (t.fps) lines.push(["⏱", `Frame rate → ${s.fps} fps`, "frames are picked (the one on screen at every 1/" + s.fps + " s, from the first frame), never blended" + (nv ? "" : " · no videos selected, nothing to change")]);
   if (t.crop) lines.push(["✂️", "Crop to the areas you drew", "pixels inside copied exactly · outside " + (s.background === "transparent" ? "transparent" : esc(s.background))]);
   if (t.adjust) lines.push(["🎨", adjText(s) ? "Adjust the picture" : "Convert (picture unchanged)",
     (adjText(s) ? adjText(s) + " · " : "") + (nv ? "videos saved as MP4 (H.264), plays everywhere" : "") +

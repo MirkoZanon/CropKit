@@ -799,7 +799,8 @@ def _write_params(folder, out_dir, jobs, s):
             adjustments=(dict(adjust_of(s), formula="luma: v = contrast·(Y/255 − 0.5) + 0.5 + brightness; "
                               "Y' = 255·v^(1/gamma) (video range); colour: (C − 128)·saturation + 128")
                          if adjust_of(s) else None),
-            frame_selection=(f"nearest original frame to every 1/{j['fps']:g} s; no blending or interpolation"
+            frame_selection=(f"original frame on screen at every 1/{j['fps']:g} s (last frame at or before each tick, "
+                             f"first frame kept: result frame n = original frame at n/fps); no blending or interpolation"
                              if j["kind"] == "video" and j["fps"] else None),
             processed=time.strftime("%Y-%m-%d %H:%M:%S"))
         if joined:
